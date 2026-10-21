@@ -33,7 +33,7 @@ Usa la File System Access API (`showDirectoryPicker`), así que funciona en Edge
   Mostrar "descargando…" si tarda, y probar sin conexión.
   *(Hecho: aviso si tarda y aviso "¿Sin conexión?" si una nota no se puede leer. Falta probarlo en tu equipo.)*
 - [x] Mostrar en Configuración el nombre de la carpeta elegida (`handle.name`). El navegador no da la ruta completa ni puede abrirla en el Explorador.
-- [ ] Nota: el `nota.json` de la carpeta es `{ app, version, meta, data }` (la miniatura va en `meta.thumb`);
+- Nota: el `nota.json` de la carpeta es `{ app, version, meta, data }` (la miniatura va en `meta.thumb`);
   las notas borradas dejan una marca en `_borradas/<idNota>` para borrarlas también en los otros equipos.
 - [ ] Probar con: OneDrive (tu Escritorio), Google Drive para escritorio (unidad `G:` y carpeta en
   modo espejo) y Dropbox.
