@@ -1,3 +1,4 @@
+import { PRO_ENFORCED, activateKey, hasLicense, inTrial, licenseKey, removeLicense, TRIAL_DAYS } from './license.js';
 import { $, esc, icon } from './util.js';
 import { board, flyout, layersEl, menuBtn, menuEl, titleEl, toolbar, zoomBox } from './dom.js';
 import { DEFAULT_KEYS, ask, prefs, savePrefs, toast } from './prefs.js';
@@ -349,6 +350,10 @@ export function buildPenTab(body) {
 /* ---- datos y copias ---- */
 export async function buildDataTab(body) {
   body.innerHTML = `
+    <div class="st-row" data-f="license">
+      <div class="st-txt"><div class="st-label">Peniwiser Pro</div><div class="st-sub"></div></div>
+      <div class="st-btns"></div>
+    </div>
     <div class="st-row" data-f="folder">
       <div class="st-txt"><div class="st-label">Carpeta de notas</div><div class="st-sub"></div></div>
       <div class="st-btns"></div>
@@ -372,6 +377,7 @@ export async function buildDataTab(body) {
       con sus audios e imágenes, en un solo archivo: guárdala en una carpeta de OneDrive, Google Drive o Dropbox.
       También se pueden restaurar las copias <b>.json</b> antiguas.</div>`;
   renderFolderRow();
+  renderLicenseRow();
   body.querySelector('[data-a="backup"]').addEventListener('click', exportBackup);
   body.querySelector('[data-a="restore"]').addEventListener('click', () => $('#importInput').click());
   const seg = body.querySelector('[data-pref="backupDays"]');
@@ -430,3 +436,28 @@ document.addEventListener('pointerdown', (e) => {
   if (titleEl.isContentEditable && t !== titleEl) titleEl.blur();
   if (closed && board.contains(t)) swallowNextDown();
 }, true);
+
+/* ---- licencia ---- */
+export function renderLicenseRow() {
+  const row = settingsEl.querySelector('[data-f="license"]');
+  if (!row) return;
+  const sub = row.querySelector('.st-sub'), btns = row.querySelector('.st-btns');
+  if (hasLicense()) {
+    sub.innerHTML = `Activado · clave terminada en <b>${esc(licenseKey().slice(-4))}</b>. ¡Gracias!`;
+    btns.innerHTML = '<button class="btn st-btn" data-a="remove">Quitar la clave</button>';
+    btns.querySelector('[data-a="remove"]').addEventListener('click', () => { if (ask('¿Quitar la clave de este equipo?')) { removeLicense(); renderLicenseRow(); } });
+    return;
+  }
+  sub.textContent = !PRO_ENFORCED ? 'Beta gratuita: todo está incluido. Si ya tienes una clave, puedes activarla.'
+    : inTrial() ? `Prueba gratuita de ${TRIAL_DAYS} días con todo incluido.` : 'Activa tu clave para la transcripción, la sincronización y el resto de funciones Pro.';
+  btns.innerHTML = '<input class="st-key" inputmode="numeric" placeholder="0000-0000-0000-0000" maxlength="19" aria-label="Clave de Pro"><button class="btn primary" data-a="activate">Activar</button>';
+  const input = btns.querySelector('input');
+  const go = async () => {
+    const r = await activateKey(input.value);
+    if (r.ok) { toast('Peniwiser Pro activado'); renderLicenseRow(); return; }
+    toast(r.reason === 'formato' ? 'La clave tiene 16 números' : r.reason === 'anulada' ? 'Esa clave ya no es válida' : 'La clave no es correcta: revisa los números');
+    input.focus(); input.select();
+  };
+  btns.querySelector('[data-a="activate"]').addEventListener('click', go);
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+}

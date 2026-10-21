@@ -23,6 +23,7 @@ export const DEFAULT_PREFS = {
   shapes: true,       // línea, rectángulo o círculo al mantener el lápiz quieto al final del trazo
   uiLang: 'auto',     // idioma de la interfaz: 'auto' (el del sistema), 'es' o 'en'
   welcomed: false,    // ya se mostró la bienvenida
+    licenseKey: '',     // clave de Peniwiser Pro (js/license.js)
   sttAgreed: false,   // aceptó descargar el modelo de voz
   sttDevice: 'webgpu', // Whisper en la tarjeta gráfica ('webgpu', vuelve sola a la CPU si falla) o en la CPU ('wasm')
   lastBackup: null,   // fecha de la última copia de seguridad
@@ -72,7 +73,7 @@ export function loadPrefs() {
   try {
     const s = JSON.parse(localStorage.getItem(PREFS_KEY) || 'null');
     if (s) {
-      for (const k of ['tool', 'theme', 'bg', 'lastNoteId', 'voiceLang', 'mic', 'micClean', 'sttEngine', 'sttModel', 'penSide', 'smooth', 'ptrColor', 'shapes', 'uiLang', 'welcomed', 'sttAgreed', 'sttDevice', 'lastBackup', 'backupSince', 'backupDays', 'backupSnooze']) if (s[k] != null) p[k] = s[k];
+      for (const k of ['tool', 'theme', 'bg', 'lastNoteId', 'voiceLang', 'mic', 'micClean', 'sttEngine', 'sttModel', 'penSide', 'smooth', 'ptrColor', 'shapes', 'uiLang', 'welcomed', 'licenseKey', 'sttAgreed', 'sttDevice', 'lastBackup', 'backupSince', 'backupDays', 'backupSnooze']) if (s[k] != null) p[k] = s[k];
       if (s.uiLang == null) p.uiLang = 'es'; // quien ya usaba Peniwiser (en español) no cambia de idioma solo
       if (s.tools) for (const t of Object.keys(p.tools)) Object.assign(p.tools[t], s.tools[t] || {});
       // acciones nuevas conservan su atajo por defecto

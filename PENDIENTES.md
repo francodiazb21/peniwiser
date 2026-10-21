@@ -110,7 +110,12 @@ Excalidraw, que son gratis). Se cobra lo que las gratuitas no tienen: transcribi
 - [ ] Medir uso sin datos personales: qué funciones se usan más y cuántos vuelven a la semana.
   Que el usuario pueda desactivarlo y avisarlo en la política de privacidad.
 - [ ] Revisar con esos datos qué va en Pro (la tabla de abajo es una propuesta inicial).
-- [ ] Comprobar los precios actuales de la competencia (Concepts, Nebo, Goodnotes para Windows, la versión de pago de Excalidraw).
+- [x] Comprobar los precios actuales de la competencia (Concepts, Nebo, Goodnotes para Windows, la versión de pago de Excalidraw). *(Octubre 2026, según sus webs y directorios; confirmar antes de fijar el precio:*
+  *Concepts: gratis + Pro 4,99 USD/mes o 29,99 USD/año, o paquete Essentials 39,99 USD de pago único (Windows incluido; prueba de 7 días).*
+  *Goodnotes en Windows: solo suscripción, unos 6,99 USD/año (sin pago único en Windows; en Apple sí, 29,99 USD).*
+  *Excalidraw+: 6 USD/usuario/mes (14 días de prueba; la versión gratuita tiene un solo lienzo en la nube).*
+  *Nebo (MyScript): no encontré el precio actual de Windows; mirar su ficha en Microsoft Store.*
+  *Conclusión: un pago único de 9 USD queda claramente por debajo de todos; el argumento es "sin suscripción".)* [Concepts](https://concepts.app/pricing-explained) · [Goodnotes](https://feedback.goodnotes.com/forums/191274-customer-suggestions-for-goodnotes/suggestions/47242088-windows-one-time-payment) · [Excalidraw+](https://plus.excalidraw.com/pricing)
 
 **Gratis / Pro (propuesta)**
 | Gratis | Pro |
@@ -124,7 +129,7 @@ Excalidraw, que son gratis). Se cobra lo que las gratuitas no tienen: transcribi
 | Copia de seguridad `.json` (siempre gratis: los datos son del usuario) | |
 
 - [ ] Las limitaciones nunca deben impedir abrir, exportar o hacer copia de las notas ya creadas, aunque se deje de pagar.
-- [ ] Mensajes de "función Pro" discretos, con prueba gratuita (p. ej. 14 días de Pro completo al instalar).
+- [x] Mensajes de "función Pro" discretos, con prueba gratuita (p. ej. 14 días de Pro completo al instalar). *(Hecha la prueba de 14 días (`inTrial()`); los mensajes, cuando se decida qué va en Pro.)*
 
 **Precio**
 - [ ] Pago único, sin suscripción: **9 USD** (precio de lanzamiento **5 USD** para los primeros compradores o el primer mes).
@@ -142,19 +147,19 @@ Excalidraw, que son gratis). Se cobra lo que las gratuitas no tienen: transcribi
 - [ ] Opcional: publicar en Microsoft Store con PWABuilder.
 
 **Clave numérica (sin servidor ni conexión)**
-- [ ] Formato de 16 dígitos: `NNNN-NNNN-NNNN-NNNN` = número de serie aleatorio de 10 dígitos + 6 dígitos de control
+- [x] Formato de 16 dígitos: `NNNN-NNNN-NNNN-NNNN` = número de serie aleatorio de 10 dígitos + 6 dígitos de control *(`js/license.js`.)*
   calculados con HMAC-SHA256(secreto, serie) mod 1.000.000. Un dígito de control simple tipo Luhn es demasiado fácil de adivinar.
-- [ ] `tools/keygen.js` (solo en tu equipo, nunca publicado): genera lotes de claves y guarda en `tools/claves.csv`
+- [x] `tools/keygen.js` (solo en tu equipo, nunca publicado): genera lotes de claves y guarda en `tools/claves.csv` *(Generar, `--entregar`, `--anular` (imprime la lista para la app) y `--comprobar`.)*
   cuáles se han entregado y a quién. Añadir `tools/claves.csv` al `.gitignore`.
-- [ ] Al publicar, no subir la carpeta `tools/` al alojamiento (en local `serve.js` ya la bloquea).
-- [ ] En la app: Configuración → "Activar Pro" → escribir la clave. Se comprueba al instante, sin internet, y se guarda en local
+- [x] Al publicar, no subir la carpeta `tools/` al alojamiento (en local `serve.js` ya la bloquea).
+- [x] En la app: Configuración → "Activar Pro" → escribir la clave. Se comprueba al instante, sin internet, y se guarda en local *(Configuración → Datos y copias → Peniwiser Pro. Va dentro de la copia `.peniwiser` y se activa sola al restaurarla.)*
   (y dentro de la copia de seguridad, para no perderla al cambiar de equipo).
-- [ ] Lista de claves anuladas dentro de la app (reembolsos o claves filtradas), actualizada en cada versión.
-- [ ] Un solo punto en el código (`isPro()`) para decidir qué está bloqueado; fácil de cambiar sin tocar cada función.
-- [ ] Asumir el límite: el secreto va dentro de la app, así que alguien con conocimientos podría sacarlo y crear claves.
+- [x] Lista de claves anuladas dentro de la app (reembolsos o claves filtradas), actualizada en cada versión. *(`REVOKED_SERIALS` en `js/license.js`.)*
+- [x] Un solo punto en el código (`isPro()`) para decidir qué está bloqueado; fácil de cambiar sin tocar cada función. *(`isPro()` en `js/license.js`. Con `PRO_ENFORCED = false` (beta) todo está incluido; aún no se bloquea nada, a la espera de decidir qué va en Pro.)*
+- [x] Asumir el límite: el secreto va dentro de la app, así que alguien con conocimientos podría sacarlo y crear claves. *(Documentado en `js/license.js`, con `LEGACY_SERIALS` para un cambio de secreto.)*
   A 5–9 USD no compensa protegerla más; si algún día ocurre, se cambia el secreto en una versión nueva
   y se mantienen válidas las claves ya vendidas (lista de series legítimas).
-- [ ] Probar: clave válida, con un dígito mal, con espacios o guiones, anulada, y restaurar una copia con clave en otro equipo.
+- [x] Probar: clave válida, con un dígito mal, con espacios o guiones, anulada, y restaurar una copia con clave en otro equipo. *(`tests/licencia.test.js`.)*
 
 **Difusión**
 - [ ] Vídeos cortos: "hablo y aparece la nota junto al dibujo", la rueda de zoom y los botones de la tablet.
@@ -165,7 +170,7 @@ Excalidraw, que son gratis). Se cobra lo que las gratuitas no tienen: transcribi
 ## 9. Publicación (al final)
 - [ ] Licencia: propietaria (si se vende, no MIT) y avisos de terceros: transformers.js (Apache 2.0), ONNX Runtime (MIT), modelos de Whisper (MIT).
 - [ ] Mantener privado el repositorio de GitHub si el código no va a ser abierto.
-- [ ] Comprobar que el nombre "Peniwiser" está libre.
+- [ ] Comprobar que el nombre "Peniwiser" está libre. *(Búsqueda web del 21-oct-2026: ningún producto, empresa ni dominio aparente con ese nombre. Falta mirar marcas registradas en [TMview](https://www.tmdn.org/tmview/) (UE/España) y [USPTO](https://tmsearch.uspto.gov/), y si `peniwiser.com` está libre.)*
 - [ ] *Service worker* para que funcione sin conexión y se pueda instalar como PWA.
 - [ ] Alojamiento estático (Cloudflare Pages o Netlify) con las cabeceras COOP/COEP que hoy pone `serve.js`. GitHub Pages no permite cabeceras propias: ahí haría falta `coi-serviceworker`.
 - [ ] Añadir la URI de redirección del dominio publicado en la app de Dropbox y pedir el paso a *producción* (más de 500 usuarios).

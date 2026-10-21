@@ -8,6 +8,7 @@
  */
 
 import { dpr } from './util.js';
+import { loadLicense } from './license.js';
 import { UI_LANG, prefs, savePrefs, tr } from './prefs.js';
 import { Store } from './store.js';
 import { buildStroke } from './strokes.js';
@@ -57,6 +58,7 @@ export async function init() {
   setInterval(() => { if (dpr() !== lastDpr) { lastDpr = dpr(); onResize(); } }, 1000);
   refreshMicDevices();
   protectStorage();
+  loadLicense();
   refreshSttCached();
   // bienvenida solo la primera vez y sin notas (quien ya usaba Peniwiser no la necesita)
   if (!prefs.welcomed) {

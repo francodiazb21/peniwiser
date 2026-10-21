@@ -300,7 +300,8 @@ button:focus:not(:focus-visible) { outline: none; }
 #folderBanner { bottom: auto; top: 14px; }
 #backupReminder span, #folderBanner span { margin-right: 6px; }
 #backupReminder .btn, #folderBanner .btn { padding: 6px 12px; white-space: nowrap; }
-.st-btns { display: flex; gap: 6px; flex: none; }
+.st-btns { display: flex; gap: 6px; flex: none; align-items: center; }
+.st-key { width: 170px; border: 0; border-radius: 9px; padding: 8px 10px; background: var(--hover); color: var(--text); font: 500 13px/1 inherit; font-variant-numeric: tabular-nums; letter-spacing: .02em; outline: none; user-select: text; }
 #toast.show { opacity: .94; transform: translate(-50%, 0); }
 
 /* ---------- Notas de texto ---------- */

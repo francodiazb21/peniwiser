@@ -1,3 +1,4 @@
+import { activateKey, hasLicense } from './license.js';
 import { $, uid } from './util.js';
 import { prefs, savePrefs, toast, tr } from './prefs.js';
 import { Store } from './store.js';
@@ -137,7 +138,8 @@ export async function exportBackup() {
       await zip.add(`${m.id}/nota.json`, JSON.stringify({ app: 'peniwiser', version: 1, meta: m, data }));
       index.push({ meta: m, media });
     }
-    await zip.add('index.json', JSON.stringify({ app: 'peniwiser', version: 3, exported: Date.now(), notes: index }));
+    // la clave de Pro va en la copia: así no se pierde al cambiar de equipo
+    await zip.add('index.json', JSON.stringify({ app: 'peniwiser', version: 3, exported: Date.now(), license: prefs.licenseKey || undefined, notes: index }));
     download(zip.finish(), `peniwiser-copia-${dateStamp()}.peniwiser`);
     prefs.lastBackup = Date.now(); prefs.backupSnooze = 0; savePrefs();
     hideBackupReminder();
@@ -159,6 +161,7 @@ export async function importBackup(e) {
       const z = await zipReader(file);
       const idx = await z.json('index.json');
       if (idx.app !== 'peniwiser' || !Array.isArray(idx.notes)) throw new Error('formato');
+      if (idx.license && !hasLicense()) await activateKey(idx.license);
       items = idx.notes.map(({ meta, media }) => ({
         meta, data: async () => { const j = await z.json(`${meta.id}/nota.json`); return j.app === 'peniwiser' && j.data ? j.data : j; },
         media: (media || []).map((x) => ({ id: x.id, blob: () => z.blob(x.file, x.type) })),
