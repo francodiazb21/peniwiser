@@ -42,6 +42,8 @@
     edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
     filePlus: '<path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5Z"/><path d="M14 2v6h6"/><path d="M12 12v6"/><path d="M9 15h6"/>',
     fit: '<path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/>',
+    lasso: '<path d="M7 22a5 5 0 0 1-2-4"/><path d="M3.3 14A6.8 6.8 0 0 1 2 10c0-4.4 4.5-8 10-8s10 3.6 10 8-4.5 8-10 8a12 12 0 0 1-5-1"/><circle cx="5" cy="16" r="2"/>',
+    copy: '<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
     image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.09-3.09a2 2 0 0 0-2.82 0L6 21"/>',
     download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/>',
     upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5"/><path d="M12 3v12"/>',
@@ -100,6 +102,7 @@
     'tool.brush': ['KeyB', 'Digit2'],
     'tool.eraser': ['KeyE', 'Digit3'],
     'tool.swap': ['KeyX'],
+    'tool.lasso': ['KeyS'],
     'hold.eraser': [],
     'size.down': ['BracketLeft'],
     'size.up': ['BracketRight'],
@@ -473,13 +476,19 @@
     const k = s * d;
     for (const st of strokes) {
       if (st._erased || !st.path) continue;
-      const b = st.bbox;
+      const X = st._xf; // selección que se está moviendo o escalando
+      let b = st.bbox, ox = st.ox, oy = st.oy, kk = k;
+      if (X) {
+        const fx = (u) => X.cx + (u - X.cx) * X.k + X.dx, fy = (u) => X.cy + (u - X.cy) * X.k + X.dy;
+        b = [fx(b[0]), fy(b[1]), fx(b[2]), fy(b[3])];
+        ox = fx(ox); oy = fy(oy); kk = k * X.k;
+      }
       if (b[2] < x0 || b[0] > x1 || b[3] < y0 || b[1] > y1) continue;
       if ((b[2] - b[0]) * s < 0.15 && (b[3] - b[1]) * s < 0.15) continue; // invisible a este zoom
       ctx.globalCompositeOperation = st.tool === 'eraser' ? 'destination-out' : 'source-over';
       ctx.globalAlpha = st.opacity;
       ctx.fillStyle = st.tool === 'eraser' ? '#000' : st.color;
-      ctx.setTransform(k, 0, 0, k, (st.ox * s + v.x) * d, (st.oy * s + v.y) * d);
+      ctx.setTransform(kk, 0, 0, kk, (ox * s + v.x) * d, (oy * s + v.y) * d);
       ctx.fill(st.path);
     }
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -700,6 +709,7 @@
       else zoomPreview();
       renderTexts();
       positionImgSel();
+      positionSel();
       updateZoom();
     } else if (dirtyLayers.size) {
       // una capa cambió (trazo nuevo, borrado…): si los lienzos no están en la vista actual, todo
@@ -1099,6 +1109,7 @@
     }
     if (e.button !== 0 && e.button !== 5) return;
     const eraserEnd = e.button === 5 || (e.buttons & 32);
+    if (lassoMode && !eraserEnd) { lassoDown(e); return; }
     startStroke(e, eraserEnd ? 'eraser' : prefs.tool);
   });
 
@@ -1120,6 +1131,8 @@
       advanceLive();
     } else if (live.kind === 'erase') {
       for (const ev of list) eraseTo(ev);
+    } else if (live.kind === 'lasso') {
+      for (const ev of list) lassoMove(ev);
     }
   });
 
@@ -1129,6 +1142,7 @@
     if (live.kind === 'pan') { board.classList.remove('panning'); live = null; moveCursor(e.clientX, e.clientY); return; }
     if (live.kind === 'draw') finishStroke(e);
     else if (live.kind === 'erase') finishErase();
+    else if (live.kind === 'lasso') lassoUp();
   };
   board.addEventListener('pointerup', endPointer);
   board.addEventListener('pointercancel', endPointer);
@@ -1262,6 +1276,7 @@
 
   /* ---- cursor ---- */
   function moveCursor(x, y, forceTool) {
+    if (lassoMode && !forceTool) { cursorEl.hidden = true; return; }
     const t = forceTool || prefs.tool;
     const size = Math.max(prefs.tools[t].size, 5);
     cursorEl.style.width = cursorEl.style.height = size + 'px';
@@ -1296,6 +1311,16 @@
         break;
       case 'clear':
         a.layer.strokes = forward ? [] : a.strokes.slice();
+        break;
+      case 'replace': // trazos movidos o escalados (copias con ids nuevos)
+        for (const it of a.items) {
+          const [from, to] = forward ? [it.old, it.neu] : [it.neu, it.old];
+          const i = it.layer.strokes.indexOf(from);
+          if (i >= 0) it.layer.strokes[i] = to;
+        }
+        break;
+      case 'multi':
+        for (const x of forward ? a.actions : a.actions.slice().reverse()) applyAction(x, forward);
         break;
       case 'addLayer':
       case 'deleteLayer': {
@@ -1342,7 +1367,7 @@
     }
   }
   function undo() {
-    if (live || placing || aiming || resizeDrag || tipDrag || imgDrag) return;
+    if (live || placing || aiming || resizeDrag || tipDrag || imgDrag || selDrag) return;
     const a = history.undo.pop();
     if (!a) return;
     applyAction(a, false);
@@ -1350,7 +1375,7 @@
     afterHistory();
   }
   function redo() {
-    if (live || placing || aiming || resizeDrag || tipDrag || imgDrag) return;
+    if (live || placing || aiming || resizeDrag || tipDrag || imgDrag || selDrag) return;
     const a = history.redo.pop();
     if (!a) return;
     applyAction(a, true);
@@ -1358,6 +1383,7 @@
     afterHistory();
   }
   function afterHistory() {
+    clearSelection();
     syncLayerCanvases();
     renderTexts();
     renderLayersPanel();
@@ -1366,12 +1392,260 @@
     updateUndoButtons();
   }
 
+  /* ============================ selección con lazo ============================ */
+  /*
+   * Con el lazo se rodean trazos de las capas visibles. La selección se mueve arrastrando el marco
+   * y se escala (proporcional) desde las esquinas. Mientras se arrastra, los trazos se pintan con una
+   * transformación (st._xf) sin reconstruirlos; al soltar se sustituyen por copias transformadas
+   * con ids nuevos (un trazo no cambia nunca después de creado: el guardado por bloques lo exige).
+   */
+  const lassoSelEl = $('#lassoSel');
+  let lassoMode = false;
+  let sel = null;       // { items: [{ layer, stroke }], bbox: [x0, y0, x1, y1] en mundo }
+  let selDrag = null;   // { id, xf, c?, ax, ay, px, py, d0 }
+  let strokeClip = null; // { tag, strokes: [serializados], bbox }
+
+  function setLasso(on) {
+    lassoMode = on;
+    if (!on) clearSelection();
+    board.classList.toggle('lasso', on);
+    if (on) { closeFlyout(); cursorEl.hidden = true; }
+    updateToolbar();
+  }
+  const selValid = () => sel && sel.items.every((it) => note.layers.includes(it.layer) && it.layer.strokes.includes(it.stroke));
+  function selBBox(items) {
+    const b = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const { stroke: st } of items) {
+      const r = st.size / 2; // el bbox del trazo ya incluye el grosor; margen por si acaso
+      b[0] = Math.min(b[0], st.bbox[0] - r * 0.1); b[1] = Math.min(b[1], st.bbox[1] - r * 0.1);
+      b[2] = Math.max(b[2], st.bbox[2] + r * 0.1); b[3] = Math.max(b[3], st.bbox[3] + r * 0.1);
+    }
+    return b;
+  }
+  function setSelection(items) {
+    if (!items.length) { clearSelection(); return; }
+    if (selectedImage) selectImage(null);
+    sel = { items, bbox: selBBox(items) };
+    lassoSelEl.innerHTML = `
+      <div class="is-box">${CORNERS.map((c) => `<i class="tn-rz" data-c="${c}" title="Arrastra para cambiar el tamaño"></i>`).join('')}</div>
+      <div class="is-bar panel">
+        <span class="is-lbl">${items.length === 1 ? '1 trazo' : items.length + ' trazos'}</span>
+        <button class="ibtn" data-a="dup" title="Duplicar (Ctrl+D)">${icon('copy')}</button>
+        <button class="ibtn" data-a="del" title="Borrar (Supr)">${icon('trash')}</button>
+        <button class="btn primary" data-a="done">Listo</button>
+      </div>`;
+    lassoSelEl.querySelector('[data-a="dup"]').addEventListener('click', duplicateSelection);
+    lassoSelEl.querySelector('[data-a="del"]').addEventListener('click', deleteSelection);
+    lassoSelEl.querySelector('[data-a="done"]').addEventListener('click', clearSelection);
+    lassoSelEl.hidden = false;
+    positionSel();
+  }
+  function clearSelection() {
+    if (!sel && lassoSelEl.hidden) return;
+    if (sel) for (const it of sel.items) delete it.stroke._xf;
+    sel = null; selDrag = null;
+    lassoSelEl.hidden = true; lassoSelEl.innerHTML = '';
+  }
+  /** Caja de la selección en pantalla, con la transformación del arrastre en curso. */
+  function positionSel() {
+    if (!sel || lassoSelEl.hidden) return;
+    if (!selDrag && !selValid()) { clearSelection(); return; }
+    const box = lassoSelEl.querySelector('.is-box');
+    if (!box) return;
+    let [x0, y0, x1, y1] = sel.bbox;
+    if (selDrag) {
+      const X = selDrag.xf, f = (v, c, d) => c + (v - c) * X.k + d;
+      x0 = f(x0, X.cx, X.dx); x1 = f(x1, X.cx, X.dx); y0 = f(y0, X.cy, X.dy); y1 = f(y1, X.cy, X.dy);
+    }
+    const s = view.scale, L = 4000;
+    const sx0 = clamp(x0 * s + view.x, -L, innerWidth + L), sy0 = clamp(y0 * s + view.y, -L, innerHeight + L);
+    const sx1 = clamp(x1 * s + view.x, -L, innerWidth + L), sy1 = clamp(y1 * s + view.y, -L, innerHeight + L);
+    Object.assign(box.style, { left: sx0 - 6 + 'px', top: sy0 - 6 + 'px', width: Math.max(0, sx1 - sx0) + 12 + 'px', height: Math.max(0, sy1 - sy0) + 12 + 'px' });
+    const bar = lassoSelEl.querySelector('.is-bar');
+    bar.hidden = !!selDrag;
+    const bw = bar.offsetWidth, bh = bar.offsetHeight;
+    bar.style.left = clamp(sx0, 70, innerWidth - bw - 70) + 'px';
+    bar.style.top = (sy0 - bh - 18 > 60 ? sy0 - bh - 18 : clamp(sy1 + 18, 60, innerHeight - bh - 70)) + 'px';
+  }
+
+  /* ---- dibujar el lazo ---- */
+  function pointInPoly(x, y, P) {
+    let inside = false;
+    for (let i = 0, j = P.length - 2; i < P.length; j = i, i += 2) {
+      const xi = P[i], yi = P[i + 1], xj = P[j], yj = P[j + 1];
+      if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+    }
+    return inside;
+  }
+  function lassoDown(e) {
+    clearSelection();
+    live = { kind: 'lasso', id: e.pointerId, pts: [e.clientX, e.clientY] };
+    lassoSelEl.innerHTML = '<svg class="ls-path"><path/></svg>';
+    lassoSelEl.hidden = false;
+  }
+  function lassoMove(e) {
+    const P = live.pts;
+    if (Math.hypot(e.clientX - P[P.length - 2], e.clientY - P[P.length - 1]) < 3) return;
+    P.push(e.clientX, e.clientY);
+    let d = `M${P[0]} ${P[1]}`;
+    for (let i = 2; i < P.length; i += 2) d += `L${P[i]} ${P[i + 1]}`;
+    lassoSelEl.querySelector('.ls-path path').setAttribute('d', d + 'Z');
+  }
+  function lassoUp() {
+    const P = live.pts;
+    live = null;
+    lassoSelEl.hidden = true; lassoSelEl.innerHTML = '';
+    if (P.length < 8) return; // un toque, no un lazo
+    // polígono en mundo y su caja
+    const W = [], pb = [Infinity, Infinity, -Infinity, -Infinity];
+    for (let i = 0; i < P.length; i += 2) {
+      const w = screenToWorld(P[i], P[i + 1]);
+      W.push(w.x, w.y);
+      pb[0] = Math.min(pb[0], w.x); pb[1] = Math.min(pb[1], w.y); pb[2] = Math.max(pb[2], w.x); pb[3] = Math.max(pb[3], w.y);
+    }
+    const items = [];
+    for (const layer of note.layers) {
+      if (!layer.visible) continue;
+      for (const st of layer.strokes) {
+        const b = st.bbox;
+        if (b[2] < pb[0] || b[0] > pb[2] || b[3] < pb[1] || b[1] > pb[3]) continue;
+        // dentro si lo está al menos la mitad de sus puntos (hasta 24 muestras)
+        const n = st.pts.length / 3, step = Math.max(1, Math.floor(n / 24));
+        let inside = 0, total = 0;
+        for (let i = 0; i < n; i += step, total++) if (pointInPoly(st.pts[i * 3], st.pts[i * 3 + 1], W)) inside++;
+        if (inside * 2 >= total) items.push({ layer, stroke: st });
+      }
+    }
+    setSelection(items);
+  }
+
+  /* ---- mover y escalar ---- */
+  lassoSelEl.addEventListener('pointerdown', (e) => {
+    if (!sel || !e.target.closest('.is-box')) return;
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    e.preventDefault(); e.stopPropagation();
+    e.target.setPointerCapture(e.pointerId);
+    const h = e.target.closest('.tn-rz');
+    const p = screenToWorld(e.clientX, e.clientY);
+    const [x0, y0, x1, y1] = sel.bbox;
+    selDrag = { id: e.pointerId, px: p.x, py: p.y, xf: { cx: 0, cy: 0, k: 1, dx: 0, dy: 0 } };
+    if (h) {
+      // escalar desde la esquina contraria
+      const c = h.dataset.c;
+      selDrag.ax = c[1] === 'l' ? x1 : x0; selDrag.ay = c[0] === 't' ? y1 : y0;
+      selDrag.d0 = Math.hypot(p.x - selDrag.ax, p.y - selDrag.ay) || 1e-9;
+      selDrag.xf.cx = selDrag.ax; selDrag.xf.cy = selDrag.ay;
+      lassoSelEl.classList.add('resizing');
+    }
+    for (const it of sel.items) it.stroke._xf = selDrag.xf;
+  });
+  lassoSelEl.addEventListener('pointermove', (e) => {
+    if (!selDrag || e.pointerId !== selDrag.id) return;
+    const p = screenToWorld(e.clientX, e.clientY), X = selDrag.xf;
+    if (selDrag.d0) X.k = clamp(Math.hypot(p.x - selDrag.ax, p.y - selDrag.ay) / selDrag.d0, 0.02, 50);
+    else { X.dx = p.x - selDrag.px; X.dy = p.y - selDrag.py; }
+    for (const l of new Set(sel.items.map((it) => it.layer))) requestLayer(l);
+    positionSel();
+  });
+  const endSelDrag = (e) => {
+    if (!selDrag || e.pointerId !== selDrag.id) return;
+    const X = selDrag.xf;
+    selDrag = null;
+    lassoSelEl.classList.remove('resizing');
+    for (const it of sel.items) delete it.stroke._xf;
+    const s = view.scale;
+    if (Math.abs(X.k - 1) < 1e-3 && Math.hypot(X.dx, X.dy) * s < 1) { positionSel(); return; }
+    transformSelection(X);
+  };
+  lassoSelEl.addEventListener('pointerup', endSelDrag);
+  lassoSelEl.addEventListener('pointercancel', endSelDrag);
+
+  function transformedStroke(st, X) {
+    const pts = st.pts.slice();
+    for (let i = 0; i < pts.length; i += 3) { pts[i] = X.cx + (pts[i] - X.cx) * X.k + X.dx; pts[i + 1] = X.cy + (pts[i + 1] - X.cy) * X.k + X.dy; }
+    const n = { id: uid(), tool: st.tool, color: st.color, opacity: st.opacity, size: st.size * X.k, pts };
+    buildStroke(n, true);
+    return n;
+  }
+  function transformSelection(X) {
+    const items = sel.items.map((it) => ({ layer: it.layer, old: it.stroke, neu: transformedStroke(it.stroke, X) }));
+    const a = { type: 'replace', items };
+    applyAction(a, true);
+    pushHistory(a);
+    sel.items = items.map((it) => ({ layer: it.layer, stroke: it.neu }));
+    sel.bbox = selBBox(sel.items);
+    for (const l of new Set(items.map((it) => it.layer))) requestLayer(l);
+    positionSel();
+    scheduleSave(true);
+  }
+  /** Añade trazos nuevos (copias) a sus capas, con una sola entrada en el historial. */
+  function addStrokes(pairs) {
+    const actions = pairs.map(({ layer, stroke }) => ({ type: 'add', layer, stroke, index: 0 }));
+    for (const a of actions) { a.index = a.layer.strokes.length; a.layer.strokes.push(a.stroke); }
+    pushHistory({ type: 'multi', actions });
+    for (const l of new Set(pairs.map((p) => p.layer))) requestLayer(l);
+    renderLayersPanel();
+    scheduleSave(true);
+    setSelection(pairs);
+  }
+  function duplicateSelection() {
+    if (!selValid()) return clearSelection();
+    const off = 24 / view.scale, X = { cx: 0, cy: 0, k: 1, dx: off, dy: off };
+    addStrokes(sel.items.map((it) => ({ layer: it.layer, stroke: transformedStroke(it.stroke, X) })));
+  }
+  function deleteSelection() {
+    if (!selValid()) return clearSelection();
+    const byLayer = new Map();
+    for (const it of sel.items) {
+      if (!byLayer.has(it.layer)) byLayer.set(it.layer, []);
+      byLayer.get(it.layer).push({ stroke: it.stroke, index: it.layer.strokes.indexOf(it.stroke) });
+    }
+    const actions = [...byLayer].map(([layer, items]) => ({ type: 'erase', layer, items: items.sort((a, b) => a.index - b.index) }));
+    const a = { type: 'multi', actions };
+    applyAction(a, true);
+    pushHistory(a);
+    for (const l of byLayer.keys()) requestLayer(l);
+    clearSelection();
+    renderLayersPanel();
+    scheduleSave(true);
+  }
+
+  /* ---- copiar, cortar y pegar (también entre notas) ---- */
+  function copySelection() {
+    if (!selValid()) return false;
+    strokeClip = { tag: 'peniwiser:trazos:' + uid(), strokes: sel.items.map((it) => serStroke(it.stroke)), bbox: sel.bbox.slice() };
+    return true;
+  }
+  function pasteStrokes() {
+    if (!strokeClip) return;
+    const [x0, y0, x1, y1] = strokeClip.bbox;
+    const c = screenToWorld(lastPointer.x, lastPointer.y);
+    const X = { cx: 0, cy: 0, k: 1, dx: c.x - (x0 + x1) / 2, dy: c.y - (y0 + y1) / 2 };
+    const layer = activeLayer();
+    if (!layer.visible) { layer.visible = true; syncLayerCanvases(); }
+    if (!lassoMode) setLasso(true);
+    addStrokes(strokeClip.strokes.map((st) => ({ layer, stroke: transformedStroke(st, X) })));
+  }
+  addEventListener('copy', (e) => {
+    if (typing(e) || !sel || !copySelection()) return;
+    e.preventDefault();
+    e.clipboardData.setData('text/plain', strokeClip.tag);
+    toast('Trazos copiados · Ctrl+V para pegar');
+  });
+  addEventListener('cut', (e) => {
+    if (typing(e) || !sel || !copySelection()) return;
+    e.preventDefault();
+    e.clipboardData.setData('text/plain', strokeClip.tag);
+    deleteSelection();
+  });
+
   /* ============================ barra de herramientas ============================ */
   let holdTimer = 0, press = null;
   function buildToolbar() {
     toolbar.innerHTML = Object.entries(TOOL_INFO).map(([t, info]) =>
       `<button class="tbtn" data-tool="${t}" title="${info.label}${keyHint('tool.' + t)} — mantén pulsado para opciones">${icon(t)}<span class="hold"></span>${t !== 'eraser' ? '<span class="dot"></span>' : ''}</button>`,
     ).join('') +
+      `<button class="tbtn" data-act="lasso" title="Selección con lazo${keyHint('tool.lasso')}: rodea trazos para moverlos, escalarlos, copiarlos o borrarlos">${icon('lasso')}</button>` +
       '<div class="tsep"></div>' +
       `<button class="tbtn" data-act="image" title="Agregar imagen (lienzo o referencia)${keyHint('image.add')}">${icon('image')}</button>` +
       `<button class="tbtn" data-act="record" title="">${icon('mic')}</button>` +
@@ -1399,6 +1673,7 @@
       btn.addEventListener('pointerleave', () => { if (holdTimer) { clearTimeout(holdTimer); holdTimer = 0; } });
       btn.addEventListener('contextmenu', (e) => { e.preventDefault(); selectTool(t); openFlyout(t); });
     }
+    toolbar.querySelector('[data-act="lasso"]').addEventListener('click', () => setLasso(!lassoMode));
     toolbar.querySelector('[data-act="image"]').addEventListener('click', pickImage);
     bindHoldButton(toolbar.querySelector('[data-act="record"]'), 'record');
     bindHoldButton(toolbar.querySelector('[data-act="dictate"]'), 'dictate');
@@ -1410,10 +1685,12 @@
   function updateToolbar() {
     for (const btn of toolbar.querySelectorAll('[data-tool]')) {
       const t = btn.dataset.tool;
-      btn.classList.toggle('active', t === prefs.tool);
+      btn.classList.toggle('active', t === prefs.tool && !lassoMode);
       const dot = btn.querySelector('.dot');
       if (dot) { dot.style.background = prefs.tools[t].color; dot.style.opacity = Math.max(0.25, prefs.tools[t].opacity); }
     }
+    const lb = toolbar.querySelector('[data-act="lasso"]');
+    if (lb) lb.classList.toggle('active', lassoMode);
   }
   function updateUndoButtons() {
     toolbar.querySelector('[data-act="undo"]').disabled = !history.undo.length;
@@ -1421,6 +1698,7 @@
   }
   let prevTool = null;
   function selectTool(t) {
+    if (lassoMode) setLasso(false);
     if (t !== prefs.tool) prevTool = prefs.tool;
     prefs.tool = t;
     savePrefs();
@@ -2251,7 +2529,11 @@
   addEventListener('paste', (e) => {
     if (typing(e) || settingsOpen) return;
     const item = [...(e.clipboardData ? e.clipboardData.items : [])].find((i) => i.kind === 'file' && /^image\//.test(i.type));
-    if (!item) return;
+    if (!item) {
+      // trazos copiados con el lazo (si lo último copiado sigue siendo eso)
+      if (strokeClip && e.clipboardData && e.clipboardData.getData('text/plain') === strokeClip.tag) { e.preventDefault(); pasteStrokes(); }
+      return;
+    }
     e.preventDefault();
     insertImageFile(item.getAsFile(), lastPointer.x, lastPointer.y);
   });
@@ -3333,6 +3615,7 @@
     textEls.clear();
     selectedText = null; placing = null; textDrag = null; aiming = null; resizeDrag = null; tipDrag = null;
     imgDrag = null; selectImage(null);
+    clearSelection();
     releaseImages(n);
     syncLayerCanvases();
     renderLayersPanel();
@@ -4049,6 +4332,7 @@
     { id: 'tool.pen', group: 'Herramientas', label: 'Lápiz', run: () => pickTool('pen') },
     { id: 'tool.brush', group: 'Herramientas', label: 'Pincel', run: () => pickTool('brush') },
     { id: 'tool.eraser', group: 'Herramientas', label: 'Borrador', run: () => pickTool('eraser') },
+    { id: 'tool.lasso', group: 'Herramientas', label: 'Selección con lazo (mover, escalar, copiar)', run: () => setLasso(!lassoMode) },
     { id: 'tool.swap', group: 'Herramientas', label: 'Volver a la herramienta anterior', run: () => pickTool(prevTool && prevTool !== prefs.tool ? prevTool : prefs.tool === 'pen' ? 'eraser' : 'pen') },
     {
       id: 'hold.eraser', group: 'Herramientas', label: 'Borrador mientras se mantiene', hold: true,
@@ -4186,6 +4470,9 @@
     if (selectedImage && (k === 'delete' || k === 'backspace')) { e.preventDefault(); deleteImage(selectedImage); return; }
     if (selectedImage && (k === 'escape' || k === 'enter')) { e.preventDefault(); selectImage(null); return; }
     if (selectedText && (k === 'delete' || k === 'backspace')) { e.preventDefault(); deleteText(selectedText); return; }
+    if (sel && (k === 'delete' || k === 'backspace')) { e.preventDefault(); deleteSelection(); return; }
+    if (sel && k === 'escape') { e.preventDefault(); clearSelection(); return; }
+    if (sel && e.ctrlKey && e.code === 'KeyD') { e.preventDefault(); duplicateSelection(); return; }
     if (MOD_CODES.test(e.code)) return;
     const combo = comboOf(e, e.code);
     const id = keyIndex.get(combo);
@@ -4577,7 +4864,7 @@
   const PTR_COLORS = ['#1f2328', '#e03131', '#f76707', '#f59f00', '#2f9e44', '#1971c2', '#6741d9', '#c2255c'];
 
   /* ---- cerrar menús al pulsar fuera ---- */
-  const isUi = (t) => [toolbar, flyout, layersEl, menuEl, $('#topbar'), zoomBox, $('#dictation'), settingsEl, hudEl, imgSelEl, wheelEl, backupEl, folderEl].some((el) => el.contains(t));
+  const isUi = (t) => [toolbar, flyout, layersEl, menuEl, $('#topbar'), zoomBox, $('#dictation'), settingsEl, hudEl, imgSelEl, wheelEl, backupEl, folderEl, lassoSelEl].some((el) => el.contains(t));
   document.addEventListener('pointerdown', (e) => {
     const t = e.target;
     // fijar la punta del puntero donde se toque
@@ -4755,7 +5042,7 @@
     protectStorage();
     folderInit().catch(folderFail).finally(checkBackupReminder);
     setInterval(checkBackupReminder, 3600000);
-    if (window.peniwiserTest) window.peniwiserTest({ get note() { return note; }, get view() { return view; }, prefs, undo, redo, addLayer, saveNow, exportPNG, composeNote, contentBounds, fitView, toggleRecording, toggleAudio, openSettings, Store, exportBackup, importBackup, useFolder, folderScan: () => folderScan(true), folderFlush, get folderState() { return folderState; }, get folderStatus() { return folderStatus; }, openNote, makeThumb, createTextNote, dropPlacing, insertImageFile, selectImage, get selectedImage() { return selectedImage; }, buildStroke, requestRender, zoomAt, renderStats, get rendered() { return rendered; } });
+    if (window.peniwiserTest) window.peniwiserTest({ get note() { return note; }, get view() { return view; }, prefs, undo, redo, addLayer, saveNow, exportPNG, composeNote, contentBounds, fitView, toggleRecording, toggleAudio, openSettings, Store, exportBackup, importBackup, useFolder, folderScan: () => folderScan(true), folderFlush, get folderState() { return folderState; }, get folderStatus() { return folderStatus; }, openNote, makeThumb, createTextNote, dropPlacing, insertImageFile, selectImage, get selectedImage() { return selectedImage; }, setLasso, get sel() { return sel; }, deleteSelection, duplicateSelection, copySelection, pasteStrokes, buildStroke, requestRender, zoomAt, renderStats, get rendered() { return rendered; } });
   }
   init();
 })();

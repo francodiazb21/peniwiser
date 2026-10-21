@@ -538,14 +538,14 @@ svg { width: 20px; height: 20px; display: block; flex: none; }
 .st-swatches .sw.auto { background: linear-gradient(135deg, #5b6470 50%, #b9c0c8 50%); }
 
 /* ---------- Imágenes ---------- */
-#imgSel { position: fixed; inset: 0; z-index: 3; pointer-events: none; --r: 0px; --handle: #8f969e; --handle-on: #4b525a; }
-#imgSel .is-box {
+#imgSel, #lassoSel { position: fixed; inset: 0; z-index: 3; pointer-events: none; --r: 0px; --handle: #8f969e; --handle-on: #4b525a; }
+#imgSel .is-box, #lassoSel .is-box {
   position: absolute; pointer-events: auto; touch-action: none; cursor: move;
   outline: 1.5px dashed color-mix(in srgb, var(--accent) 70%, transparent); outline-offset: 2px;
 }
-#imgSel .tn-rz { position: absolute; display: block; width: 18px; height: 18px; transition: transform .12s, border-color .12s; }
-#imgSel .tn-rz::after { content: ""; position: absolute; inset: -7px; }
-#imgSel .is-bar {
+#imgSel .tn-rz, #lassoSel .tn-rz { position: absolute; display: block; width: 18px; height: 18px; transition: transform .12s, border-color .12s; }
+#imgSel .tn-rz::after, #lassoSel .tn-rz::after { content: ""; position: absolute; inset: -7px; }
+#imgSel .is-bar, #lassoSel .is-bar {
   position: absolute; pointer-events: auto; display: flex; align-items: center; gap: 8px;
   padding: 5px 6px 5px 12px; white-space: nowrap; animation: hudin .15s ease;
 }
@@ -553,7 +553,12 @@ svg { width: 20px; height: 20px; display: block; flex: none; }
 #imgSel .is-lbl { color: var(--muted); font-size: 12px; margin-left: 4px; }
 #imgSel .range { width: 120px; }
 #imgSel .val { min-width: 34px; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--muted); }
-#imgSel .btn { padding: 5px 12px; }
+#imgSel .btn, #lassoSel .btn { padding: 5px 12px; }
+#lassoSel .is-bar { gap: 4px; }
+#lassoSel .is-lbl { color: var(--muted); font-size: 12px; margin-right: 6px; }
+#lassoSel .ls-path { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+#lassoSel .ls-path path { fill: color-mix(in srgb, var(--accent) 8%, transparent); stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 5 4; }
+#board.lasso { cursor: crosshair; }
 .lb-imgs { max-height: min(22vh, 180px); overflow-y: auto; scrollbar-width: thin; }
 .irow .lname small { margin-left: 6px; color: var(--muted); font-size: 11px; }
 .irow .ithumb { background: repeating-conic-gradient(var(--hover) 0 25%, transparent 0 50%) 0 0 / 8px 8px; }

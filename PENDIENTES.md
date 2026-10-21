@@ -77,7 +77,7 @@ IndexedDB sigue siendo la caché local: la app funciona sin conexión y sincroni
 - [x] Liberar memoria de imágenes y miniaturas de notas que no están abiertas. *(Las imágenes de las notas cerradas se liberan al cambiar de nota; las miniaturas son pequeñas y hacen falta en la lista.)*
 
 ## 5. Funciones nuevas
-- [ ] Selección con lazo: mover, escalar, copiar y borrar trazos.
+- [x] Selección con lazo: mover, escalar, copiar y borrar trazos. *(Botón bajo el borrador o tecla S; Supr, Esc, Ctrl+C/X/V/D; se puede pegar en otra nota.)*
 - [ ] Buscar en las notas (las transcripciones ya son texto) y saltar al resultado.
 - [ ] Exportar a PDF y SVG, además de PNG.
 - [ ] Formas básicas (línea recta, rectángulo, círculo) manteniendo pulsado al final del trazo.
