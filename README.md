@@ -18,6 +18,8 @@ Configuración → Bluetooth y dispositivos → Lápiz y Windows Ink.
 | Acción | Cómo |
 |---|---|
 | Lápiz / Pincel / Borrador | P · B · E (o la barra izquierda) |
+| Selección con lazo | S (o el botón bajo el borrador) |
+| Formas | Al final de un trazo, deja el lápiz quieto medio segundo |
 | Opciones de herramienta | Mantener pulsado el botón (color, diámetro, opacidad) |
 | Mover la pizarra | Espacio + arrastrar, clic derecho/central, botón lateral del lápiz |
 | Zoom | Rueda del ratón, Ctrl + / Ctrl −, Ctrl+0 = 100 %, Shift+1 = ajustar |
@@ -26,11 +28,28 @@ Configuración → Bluetooth y dispositivos → Lápiz y Windows Ink.
 | Nota de voz (audio) | Botón 🎤 de la barra izquierda o tecla R |
 | Transcribir voz a texto | Botón de micrófono con líneas, o tecla V |
 | Capas | Pasar el puntero por el panel derecho |
-| Notas | Menú ☰ arriba a la izquierda |
+| Notas y búsqueda | Menú ☰ arriba a la izquierda |
+| Exportar | ☰ → Exportar: PNG · SVG · PDF |
 | Configuración | ☰ → Configuración, o Ctrl+, |
 
 Todos los atajos se pueden cambiar en **Configuración → Atajos y botones**.
 Borrador: modo *Trazos completos* (borra líneas enteras) o *Área* (goma normal).
+
+## Selección con lazo
+Con el lazo (S) rodea trazos de las capas visibles. Arrastra el marco para moverlos y sus
+esquinas para escalarlos (proporcional). La barra tiene **Duplicar** y **Borrar**; también
+Supr, Esc, Ctrl+C / Ctrl+X / Ctrl+V (se puede pegar en otra nota) y Ctrl+D. Todo se deshace con Ctrl+Z.
+
+## Formas
+Al terminar un trazo, deja el lápiz quieto sin levantarlo: se convierte en **línea recta,
+rectángulo, círculo o elipse** si se parece lo bastante. Sin levantarlo, la línea sigue a la
+punta y las formas cerradas cambian de tamaño. Se desactiva en Configuración → Lápiz y notas.
+
+## Buscar y exportar
+La búsqueda del menú ☰ mira el nombre y el texto de las notas (también lo transcrito), sin
+distinguir tildes; al tocar un resultado se abre la nota centrada en ese texto.
+☰ → Exportar guarda la nota como **PNG**, **SVG** (vectorial: se amplía sin perder calidad) o
+**PDF** (una página del tamaño del dibujo, en alta resolución).
 
 ## Rueda de zoom
 Mantén pulsada la **Z** (o la tecla/botón que le asignes en Configuración → Atajos y botones →
@@ -85,8 +104,9 @@ Arcos y puntos crecen un poco al pasar el lápiz por encima, para saber cuál va
    aparecen: dictar más, ✎ editar con teclado (o doble clic) y 🗑 eliminar.
 
 La transcripción se hace **en este equipo** con Whisper (`js/stt-worker.js`, librería en
-`js/vendor/`). La primera vez descarga el modelo de voz (unos 250 MB, de huggingface.co); después
-funciona sin internet. En Configuración se puede elegir el modelo *Rápido* (80 MB, menos exacto)
+`js/vendor/`), en la tarjeta gráfica (WebGPU) si se puede, y si no en el procesador. La primera
+vez avisa y descarga el modelo de voz (unos 250 MB, de huggingface.co); después funciona sin
+internet. Admite 31 idiomas, que se eligen en el panel o en Configuración. En Configuración se puede elegir el modelo *Rápido* (80 MB, menos exacto)
 o volver al *Servicio de Edge*, que muestra el texto en vivo pero depende de un servicio online
 que en Edge 155 devolvía frases vacías.
 
@@ -97,7 +117,9 @@ del panel de capas (clic para ir a una, ojo para ocultarla).
 - **Micrófono y voz**: qué micrófono usar (con prueba de nivel), reducción de ruido e idioma.
   La transcripción escucha el micrófono elegido en Edge 135 o posterior.
 - **Atajos y botones**: pulsa **+** junto a una función y presiona la tecla o botón.
-- **Lápiz**: qué hace el botón lateral (mover la pizarra o borrar) y el estabilizador del trazo.
+- **Lápiz y notas**: qué hace el botón lateral (mover la pizarra o borrar), el estabilizador del
+  trazo, las formas, el color de las flechas y el idioma de la interfaz (español o inglés).
+- **Datos y copias**: carpeta de notas sincronizada, espacio usado, copias de seguridad.
 
 ### Botones de la Kamvas 13
 El navegador no ve los botones de la tablet directamente: el driver los convierte en teclas.
