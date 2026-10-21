@@ -358,6 +358,7 @@ button:focus:not(:focus-visible) { outline: none; }
 .btn.ghost { color: var(--muted); }
 .btn.ghost:hover { background: var(--hover); color: var(--text); }
 .btn.primary { background: var(--accent); color: #fff; }
+:root[data-theme="dark"] .btn.primary { color: #0f1d36; } /* blanco sobre el azul claro del tema oscuro no se lee bien */
 .btn.primary:hover { filter: brightness(1.08); }
 
 .tbtn.rec { background: var(--danger); color: #fff; animation: pulse 1.2s ease-in-out infinite; }

@@ -97,7 +97,7 @@ IndexedDB sigue siendo la caché local: la app funciona sin conexión y sincroni
 - [ ] Huion Kamvas 13 (presión, botón lateral, botones asignados).
 - [ ] Ratón y trackpad sin lápiz.
 - [ ] Otra tableta (Wacom o XP-Pen) y una Surface táctil si es posible.
-- [ ] Edge y Chrome, en tema claro y oscuro.
+- [x] Edge y Chrome, en tema claro y oscuro. *(Automático: `node tests/run.js` y `--chrome`, 86/86 en los dos; la prueba `tema` comprueba el contraste del texto. Corregido: botones principales poco legibles en el tema oscuro.)*
 - [ ] Carpeta de OneDrive y Dropbox en dos equipos a la vez.
 - [ ] Una semana de uso real sin perder nada.
 

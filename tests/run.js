@@ -4,6 +4,7 @@
 //   node tests/run.js lazo buscar     solo esas (por nombre de archivo, sin .test.js)
 //   node tests/run.js --todas         también las lentas (esfuerzo, voz: descargan el modelo de Whisper)
 //   node tests/run.js --ventana       en una ventana visible (para medir fluidez de verdad)
+//   node tests/run.js --chrome        con Google Chrome en lugar de Edge
 //
 // Cada prueba usa un perfil de Edge nuevo y un puerto propio (5390), así que no toca las notas
 // del usuario ni el servidor del 5317. Las capturas quedan en tests/out/.
@@ -15,11 +16,16 @@ const path = require('path');
 const ROOT = path.join(__dirname, '..');
 const OUT = path.join(__dirname, 'out');
 const PORT = 5390, DBG = 9390;
-const EDGE = [
+const args = process.argv.slice(2);
+const CHROME = args.includes('--chrome');
+const EDGE = (CHROME ? [
+  'C:/Program Files/Google/Chrome/Application/chrome.exe',
+  'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe',
+  path.join(process.env.LOCALAPPDATA || '', 'Google/Chrome/Application/chrome.exe'),
+] : [
   'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
   'C:/Program Files/Microsoft/Edge/Application/msedge.exe',
-].find((p) => fs.existsSync(p));
-const args = process.argv.slice(2);
+]).find((p) => fs.existsSync(p));
 const WINDOW = args.includes('--ventana');
 const ALL = args.includes('--todas');
 const only = args.filter((a) => !a.startsWith('--'));
@@ -118,7 +124,8 @@ function helpers(b, name, results) {
 }
 
 (async () => {
-  if (!EDGE) { console.error('No se encontró Microsoft Edge'); process.exit(2); }
+  if (!EDGE) { console.error(CHROME ? 'No se encontró Google Chrome' : 'No se encontró Microsoft Edge'); process.exit(2); }
+  console.log('Navegador: ' + EDGE);
   fs.mkdirSync(path.join(OUT, 'perfiles'), { recursive: true });
   const files = fs.readdirSync(__dirname).filter((f) => f.endsWith('.test.js')).sort();
   const tests = files.map((f) => ({ file: f, name: f.replace('.test.js', ''), ...require(path.join(__dirname, f)) }))

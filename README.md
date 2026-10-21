@@ -170,5 +170,5 @@ conexión o con error. (El botón aparece cuando la app está registrada en Drop
 `node tests/run.js` abre Edge sin ventana (puerto 5390, perfil nuevo: no toca tus notas) y
 comprueba dibujar, deshacer, guardar y recargar, un recorrido por toda la interfaz, copias, carpeta sincronizada, lazo, búsqueda,
 exportar, formas, Dropbox (simulado), bienvenida y la interfaz en inglés (menos de un minuto).
-`node tests/run.js --todas` añade la prueba de esfuerzo y la de voz (descarga Whisper la
+`node tests/run.js --chrome` las pasa en Google Chrome. `node tests/run.js --todas` añade la prueba de esfuerzo y la de voz (descarga Whisper la
 primera vez); `node tests/run.js lazo` ejecuta solo una; `--ventana` las muestra en pantalla.
