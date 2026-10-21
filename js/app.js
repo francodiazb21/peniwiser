@@ -1074,7 +1074,7 @@
       // si mientras tanto se cambió de nota, no guardarla en memoria
       if (!note || !note.images.some((im) => im.id === id)) { bmp.close(); imgCache.delete(id); return; }
       imgCache.set(id, { bmp });
-      if (note && note.images.some((im) => im.id === id)) note.thumb = null; // rehacer la miniatura con la imagen
+      if (note && note.images.some((im) => im.id === id)) note.thumbStale = true; // rehacer la miniatura con la imagen (al salir de la nota)
       requestRender();
       if (layersOpen) renderLayersPanel();
     }).catch((e) => { console.warn('imagen', id, e); imgCache.set(id, { missing: true }); });
@@ -4696,7 +4696,7 @@
     readColors();
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.content = colors.board;
-    if (note) { updateToolbar(); requestRender(); note.thumb = null; }
+    if (note) { updateToolbar(); requestRender(); note.thumbStale = true; }
   }
 
   /* ============================ teclado ============================ */
@@ -5268,7 +5268,7 @@
     const setPtrColor = (c) => {
       prefs.ptrColor = c; savePrefs();
       applyTheme();
-      if (note) { note.thumb = null; scheduleSave(false); }
+      if (note) { note.thumbStale = true; }
       syncPtr();
     };
     const syncPtr = () => {

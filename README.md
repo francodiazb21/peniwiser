@@ -151,3 +151,11 @@ carpeta; con "Permitir en todas las visitas" no vuelve a preguntar.
 - `serve.js` — servidor estático local. Envía COOP/COEP para que la transcripción use varios
   núcleos; si al abrir Peniwiser hay una versión anterior del servidor en marcha, la sustituye.
 - `icons/` — iconos (`tools/make-ico.js` regenera `icon.ico`)
+- `tests/` — pruebas automáticas con Edge headless (ver abajo)
+
+## Pruebas
+`node tests/run.js` abre Edge sin ventana (puerto 5390, perfil nuevo: no toca tus notas) y
+comprueba dibujar, deshacer, guardar y recargar, copias, carpeta sincronizada, lazo, búsqueda,
+exportar, formas, bienvenida y la interfaz en inglés (menos de un minuto).
+`node tests/run.js --todas` añade la prueba de esfuerzo y la de voz (descarga Whisper la
+primera vez); `node tests/run.js lazo` ejecuta solo una; `--ventana` las muestra en pantalla.

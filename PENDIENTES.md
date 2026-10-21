@@ -87,7 +87,7 @@ IndexedDB sigue siendo la caché local: la app funciona sin conexión y sincroni
 
 ## 6. Calidad del código
 - [ ] Dividir `js/app.js` (unas 4.000 líneas) en módulos ES: almacenamiento, render, herramientas, notas, voz, configuración, sincronización. Sin compilador.
-- [ ] Convertir el gancho `window.peniwiserTest` en un conjunto de pruebas automáticas con Edge headless (dibujar, deshacer, guardar y recargar, copia y restauración, sincronización simulada).
+- [x] Convertir el gancho `window.peniwiserTest` en un conjunto de pruebas automáticas con Edge headless (dibujar, deshacer, guardar y recargar, copia y restauración, sincronización simulada). *(`node tests/run.js`: 52 comprobaciones en 1 minuto; `--todas` añade esfuerzo y voz.)*
 - [ ] Control de versiones del formato de datos (`version` en `nota.json`) con migraciones, para cambios futuros sin romper notas antiguas.
 - [ ] Accesibilidad: `aria-label` en todos los botones de icono y foco visible con teclado.
 
