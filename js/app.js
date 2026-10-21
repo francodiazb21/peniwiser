@@ -144,17 +144,21 @@
   /* ============================ almacenamiento (IndexedDB) ============================ */
   const Store = {
     db: null,
-    mem: { meta: new Map(), data: new Map(), audio: new Map() },
+    mem: { meta: new Map(), data: new Map(), audio: new Map(), kv: new Map() },
+    changed: () => {}, // avisos para la carpeta sincronizada (put/del sin `quiet`)
+    deleted: () => {},
     async open() {
       try {
         this.db = await new Promise((res, rej) => {
-          const r = indexedDB.open('peniwiser', 2);
+          const r = indexedDB.open('peniwiser', 3);
           r.onupgradeneeded = () => {
             const db = r.result;
             if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta', { keyPath: 'id' });
             if (!db.objectStoreNames.contains('data')) db.createObjectStore('data', { keyPath: 'id' });
             // grabaciones de las notas de voz: { id, noteId, blob }
             if (!db.objectStoreNames.contains('audio')) db.createObjectStore('audio', { keyPath: 'id' }).createIndex('noteId', 'noteId');
+            // ajustes que no caben en localStorage (p. ej. el handle de la carpeta de notas)
+            if (!db.objectStoreNames.contains('kv')) db.createObjectStore('kv', { keyPath: 'k' });
           };
           r.onsuccess = () => res(r.result);
           r.onerror = () => rej(r.error);
@@ -177,22 +181,42 @@
     allMeta() { return this.read('meta', (s) => (s instanceof Map ? [...s.values()] : s.getAll())); },
     getMeta(id) { return this.read('meta', (s) => (s instanceof Map ? s.get(id) : s.get(id))); },
     getData(id) { return this.read('data', (s) => (s instanceof Map ? s.get(id) : s.get(id))); },
-    put(meta, data) {
-      if (!this.db) { this.mem.meta.set(meta.id, meta); this.mem.data.set(data.id, data); return Promise.resolve(); }
-      return new Promise((res, rej) => {
-        const tx = this.db.transaction(['meta', 'data'], 'readwrite');
-        tx.objectStore('meta').put(meta);
-        tx.objectStore('data').put(data);
-        tx.oncomplete = () => res();
-        tx.onerror = tx.onabort = () => rej(tx.error);
-      });
+    async put(meta, data, quiet) {
+      if (!this.db) { this.mem.meta.set(meta.id, meta); this.mem.data.set(data.id, data); }
+      else {
+        await new Promise((res, rej) => {
+          const tx = this.db.transaction(['meta', 'data'], 'readwrite');
+          tx.objectStore('meta').put(meta);
+          tx.objectStore('data').put(data);
+          tx.oncomplete = () => res();
+          tx.onerror = tx.onabort = () => rej(tx.error);
+        });
+      }
+      if (!quiet) this.changed(meta.id);
     },
-    del(id) {
-      if (!this.db) { this.mem.meta.delete(id); this.mem.data.delete(id); return Promise.resolve(); }
+    async del(id, quiet) {
+      if (!this.db) { this.mem.meta.delete(id); this.mem.data.delete(id); }
+      else {
+        await new Promise((res, rej) => {
+          const tx = this.db.transaction(['meta', 'data'], 'readwrite');
+          tx.objectStore('meta').delete(id);
+          tx.objectStore('data').delete(id);
+          tx.oncomplete = () => res();
+          tx.onerror = tx.onabort = () => rej(tx.error);
+        });
+      }
+      if (!quiet) this.deleted(id);
+    },
+    async kvGet(k) {
+      if (!this.db) return this.mem.kv.get(k);
+      const r = await this.read('kv', (s) => s.get(k));
+      return r ? r.v : undefined;
+    },
+    kvSet(k, v) {
+      if (!this.db) { this.mem.kv.set(k, v); return Promise.resolve(); }
       return new Promise((res, rej) => {
-        const tx = this.db.transaction(['meta', 'data'], 'readwrite');
-        tx.objectStore('meta').delete(id);
-        tx.objectStore('data').delete(id);
+        const tx = this.db.transaction('kv', 'readwrite');
+        tx.objectStore('kv').put({ k, v });
         tx.oncomplete = () => res();
         tx.onerror = tx.onabort = () => rej(tx.error);
       });
@@ -526,7 +550,7 @@
     return saving;
   }
   addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveNow(); });
-  addEventListener('pagehide', () => saveNow());
+  addEventListener('pagehide', () => { saveNow(); folderFlush(); });
 
   /* ============================ DOM y lienzos ============================ */
   const board = $('#board');
@@ -3459,7 +3483,7 @@
           await zip.add(file, a.blob);
           media.push({ id: a.id, file, type: a.blob.type });
         }
-        await zip.add(`${m.id}/nota.json`, JSON.stringify(data));
+        await zip.add(`${m.id}/nota.json`, JSON.stringify({ app: 'peniwiser', version: 1, meta: m, data }));
         index.push({ meta: m, media });
       }
       await zip.add('index.json', JSON.stringify({ app: 'peniwiser', version: 3, exported: Date.now(), notes: index }));
@@ -3485,7 +3509,7 @@
         const idx = await z.json('index.json');
         if (idx.app !== 'peniwiser' || !Array.isArray(idx.notes)) throw new Error('formato');
         items = idx.notes.map(({ meta, media }) => ({
-          meta, data: () => z.json(`${meta.id}/nota.json`),
+          meta, data: async () => { const j = await z.json(`${meta.id}/nota.json`); return j.app === 'peniwiser' && j.data ? j.data : j; },
           media: (media || []).map((x) => ({ id: x.id, blob: () => z.blob(x.file, x.type) })),
         }));
       } else {
@@ -3509,14 +3533,9 @@
       try {
         const data = meta && await getData();
         if (!data) continue;
-        let id = meta.id;
-        const remap = new Map(); // al duplicar una nota existente, sus audios e imágenes necesitan ids nuevos
-        if (existing.has(id)) {
-          id = uid(); meta.name += ' (restaurada)';
-          const fresh = (o) => { const nid = uid(); remap.set(o.id, nid); return { ...o, id: nid }; };
-          data.texts = (data.texts || []).map((t) => (isAudio(t) ? fresh(t) : t));
-          data.images = (data.images || []).map(fresh);
-        }
+        let id = meta.id, remap = new Map();
+        // al duplicar una nota existente, sus audios e imágenes necesitan ids nuevos
+        if (existing.has(id)) { id = uid(); meta.name += ' (restaurada)'; remap = freshMediaIds(data); }
         await Store.put({ ...meta, id }, { ...data, id });
         for (const a of media) {
           try { await Store.putAudio({ id: remap.get(a.id) || a.id, noteId: id, blob: await a.blob() }); }
@@ -3546,7 +3565,7 @@
     if (!prefs.backupSince) { prefs.backupSince = now; savePrefs(); }
     const lastEdit = metaCache.reduce((t, m) => Math.max(t, m.updated || 0), note ? note.updated || 0 : 0);
     const since = prefs.lastBackup || prefs.backupSince;
-    const due = prefs.backupDays > 0 && lastEdit > (prefs.lastBackup || 0) && now - since > prefs.backupDays * DAY && now > prefs.backupSnooze;
+    const due = !(folder && folderOk) && prefs.backupDays > 0 && lastEdit > (prefs.lastBackup || 0) && now - since > prefs.backupDays * DAY && now > prefs.backupSnooze;
     if (!due) { hideBackupReminder(); return; }
     const days = Math.floor((now - since) / DAY);
     backupEl.innerHTML = `
@@ -3558,6 +3577,361 @@
     backupEl.hidden = false;
   }
   function hideBackupReminder() { backupEl.hidden = true; backupEl.innerHTML = ''; }
+
+  /* ============================ carpeta sincronizada ============================ */
+  /*
+   * El usuario elige una carpeta (mejor dentro de OneDrive, Google Drive o Dropbox) y Peniwiser
+   * guarda allí una copia de cada nota; el programa de sincronización la lleva a los otros equipos.
+   * IndexedDB sigue siendo lo principal: la carpeta se actualiza unos segundos después.
+   *   index.json                 ← lista de notas (solo informativa: manda lo que hay en las carpetas)
+   *   <idNota>/nota.json         ← { app, version, meta, data }
+   *   <idNota>/media/<id>.<ext>  ← audios e imágenes (se escriben una vez; no cambian)
+   *   _borradas/<idNota>         ← marca de nota borrada, para borrarla también en los otros equipos
+   * `folderState[id] = { mod, updated }` recuerda cómo estaban el archivo y la nota en la última
+   * sincronización: así se distingue quién cambió qué y no se sobrescribe nada en silencio.
+   */
+  const FOLDER_GAP = 4000; // como mucho una escritura por nota cada 4 s (no saturar OneDrive)
+  const EXT_TYPE = Object.fromEntries(Object.entries(MEDIA_EXT).map(([t, e]) => [e, t]));
+  const folderEl = $('#folderBanner');
+  let folder = null, folderOk = false, folderState = {}, folderStatus = 'off', folderErr = '', folderLast = 0;
+  let folderChain = Promise.resolve(), indexTimer = 0, stateTimer = 0, lastScan = 0;
+  const folderTimers = new Map(), folderWritten = new Map(), folderMedia = new Set();
+  const inFolder = (fn) => (folderChain = folderChain.then(fn, fn).catch(folderFail));
+  const mediaIds = (data) => [...(data.texts || []).filter(isAudio).map((t) => t.id), ...(data.images || []).map((im) => im.id)];
+  const isNotFound = (e) => e && (e.name === 'NotFoundError' || e.name === 'TypeMismatchError');
+
+  async function writeFile(dir, name, content) {
+    const fh = await dir.getFileHandle(name, { create: true });
+    const w = await fh.createWritable(); // escribe en un archivo aparte y lo sustituye entero al cerrar
+    await w.write(content);
+    await w.close();
+    return fh;
+  }
+  async function tryFile(dir, name) { try { return await dir.getFileHandle(name); } catch (e) { if (isNotFound(e)) return null; throw e; } }
+  async function tryDir(dir, name) { try { return await dir.getDirectoryHandle(name); } catch (e) { if (isNotFound(e)) return null; throw e; } }
+
+  function setFolderStatus(s, err = '') {
+    folderStatus = s; folderErr = err;
+    if (s === 'ok') folderLast = Date.now();
+    if (s === 'perm' || s === 'error') {
+      folderEl.innerHTML = s === 'perm'
+        ? `<span>Peniwiser necesita permiso para usar la carpeta «${esc(folder.name)}».</span><button class="btn primary" data-a="go">Reconectar</button>`
+        : `<span>${esc(err)}</span><button class="btn primary" data-a="go">Reintentar</button>`;
+      folderEl.querySelector('[data-a="go"]').addEventListener('click', reconnectFolder);
+      folderEl.hidden = false;
+    } else { folderEl.hidden = true; folderEl.innerHTML = ''; }
+    if (settingsOpen && settingsTab === 'data') renderFolderRow();
+  }
+  function folderFail(e) {
+    console.error('carpeta', e);
+    if (!folder) return;
+    if (e && (e.name === 'NotAllowedError' || e.name === 'SecurityError')) { folderOk = false; setFolderStatus('perm'); }
+    else if (isNotFound(e)) setFolderStatus('error', `No se encuentra la carpeta «${folder.name}». ¿La has movido o borrado?`);
+    else setFolderStatus('error', `No se pudo sincronizar con la carpeta «${folder.name}».`);
+  }
+  function saveFolderState() { clearTimeout(stateTimer); stateTimer = setTimeout(() => Store.kvSet('folderState', folderState).catch(() => {}), 500); }
+
+  async function folderInit() {
+    if (!window.showDirectoryPicker) return;
+    try {
+      folder = (await Store.kvGet('folder')) || null;
+      folderState = (await Store.kvGet('folderState')) || {};
+    } catch { folder = null; }
+    if (!folder) return;
+    // Edge y Chrome recuerdan el permiso si se eligió "Permitir en todas las visitas"
+    try {
+      if ((await folder.queryPermission({ mode: 'readwrite' })) === 'granted') { folderOk = true; await folderScan(true); }
+      else setFolderStatus('perm');
+    } catch (e) { folderFail(e); }
+  }
+  async function reconnectFolder() {
+    if (!folder) return;
+    try {
+      if ((await folder.requestPermission({ mode: 'readwrite' })) !== 'granted') { toast('Sin permiso no se puede usar la carpeta'); return; }
+    } catch (e) { folderFail(e); return; }
+    folderOk = true;
+    await folderScan(true);
+  }
+  async function chooseFolder() {
+    let h;
+    try { h = await window.showDirectoryPicker({ id: 'peniwiser', mode: 'readwrite', startIn: 'desktop' }); }
+    catch (e) {
+      if (e.name !== 'AbortError') toast('El navegador no deja usar esa carpeta. Prueba con una subcarpeta, p. ej. Escritorio\\Peniwiser.');
+      return;
+    }
+    try {
+      // si no es ya una carpeta de Peniwiser y tiene otras cosas, mejor una subcarpeta propia
+      if (h.name.toLowerCase() !== 'peniwiser' && !(await tryFile(h, 'index.json'))) {
+        let other = false;
+        for await (const _ of h.keys()) { other = true; break; }
+        if (other && confirm(`«${h.name}» ya tiene otros archivos.\n¿Crear dentro una carpeta «Peniwiser» para las notas?`)) h = await h.getDirectoryHandle('Peniwiser', { create: true });
+      }
+    } catch (e) { console.error(e); toast('No se pudo usar esa carpeta'); return; }
+    await useFolder(h);
+  }
+  async function useFolder(h) {
+    for (const t of folderTimers.values()) clearTimeout(t);
+    folderTimers.clear(); folderMedia.clear(); folderWritten.clear();
+    folder = h; folderOk = true; folderState = {};
+    await Store.kvSet('folder', h).catch(() => {});
+    await Store.kvSet('folderState', folderState).catch(() => {});
+    hideBackupReminder();
+    await folderScan(true);
+    if (folderStatus === 'ok') toast(`Las notas se guardan también en «${h.name}»`);
+  }
+  async function forgetFolder() {
+    await folderChain;
+    for (const t of folderTimers.values()) clearTimeout(t);
+    folderTimers.clear();
+    folder = null; folderOk = false; folderState = {};
+    await Store.kvSet('folder', null).catch(() => {});
+    await Store.kvSet('folderState', {}).catch(() => {});
+    setFolderStatus('off');
+  }
+
+  /* ---- escritura ---- */
+  function folderQueue(id) {
+    if (!folder || !folderOk || folderTimers.has(id)) return;
+    const wait = Math.max(1000, (folderWritten.get(id) || 0) + FOLDER_GAP - Date.now());
+    folderTimers.set(id, setTimeout(() => inFolder(async () => {
+      folderTimers.delete(id);
+      await writeNote(id);
+      scheduleIndex();
+      if (!folderTimers.size) setFolderStatus('ok');
+    }), wait));
+    if (folderStatus === 'ok') setFolderStatus('pending');
+  }
+  /** Antes de cerrar o cambiar de carpeta: escribir ya lo pendiente. */
+  function folderFlush() {
+    for (const [id, t] of folderTimers) { clearTimeout(t); folderTimers.delete(id); inFolder(() => writeNote(id)); }
+    return inFolder(() => (folderStatus === 'pending' ? setFolderStatus('ok') : null));
+  }
+  async function writeNote(id) {
+    if (!folder || !folderOk) return;
+    const [meta, data] = await Promise.all([Store.getMeta(id), Store.getData(id)]);
+    if (!meta || !data) return;
+    const dir = await folder.getDirectoryHandle(id, { create: true });
+    // los medios primero: así nota.json nunca apunta a un archivo que aún no está
+    const ids = mediaIds(data);
+    let md = await tryDir(dir, 'media');
+    if (!md && ids.length) md = await dir.getDirectoryHandle('media', { create: true });
+    for (const mid of ids) {
+      if (folderMedia.has(id + '/' + mid)) continue;
+      const rec = await Store.getAudio(mid);
+      if (!rec || !rec.blob) continue;
+      const name = `${mid}.${extOf(rec.blob.type)}`;
+      if (!(await tryFile(md, name))) await writeFile(md, name, rec.blob);
+      folderMedia.add(id + '/' + mid);
+    }
+    // medios que la nota ya no usa (solo con la nota cerrada: deshacer podría recuperarlos)
+    if (md && id !== note.id) {
+      const keep = new Set(ids);
+      for await (const name of md.keys()) if (!keep.has(name.replace(/\.[^.]*$/, ''))) await md.removeEntry(name).catch(() => {});
+    }
+    const fh = await writeFile(dir, 'nota.json', JSON.stringify({ app: 'peniwiser', version: 1, meta, data }));
+    folderState[id] = { mod: (await fh.getFile()).lastModified, updated: meta.updated };
+    folderWritten.set(id, Date.now());
+    saveFolderState();
+  }
+  function folderDelete(id) {
+    if (!folder || !folderOk) return;
+    clearTimeout(folderTimers.get(id)); folderTimers.delete(id);
+    inFolder(async () => {
+      await folder.removeEntry(id, { recursive: true }).catch((e) => { if (!isNotFound(e)) throw e; });
+      await writeFile(await folder.getDirectoryHandle('_borradas', { create: true }), id, '');
+      delete folderState[id];
+      saveFolderState();
+      scheduleIndex();
+    });
+  }
+  function scheduleIndex() {
+    clearTimeout(indexTimer);
+    indexTimer = setTimeout(() => inFolder(async () => {
+      if (!folder || !folderOk) return;
+      const notes = (await Store.allMeta()).map(({ id, name, created, updated }) => ({ id, name, created, updated }));
+      await writeFile(folder, 'index.json', JSON.stringify({ app: 'peniwiser', version: 1, updated: Date.now(), notes }, null, 1));
+    }), 5000);
+  }
+  Store.changed = folderQueue;
+  Store.deleted = folderDelete;
+
+  /* ---- lectura: cambios hechos desde otros equipos ---- */
+  function folderScan(force) {
+    if (!folder || !folderOk) return Promise.resolve();
+    if (!force && Date.now() - lastScan < 5000) return folderChain;
+    lastScan = Date.now();
+    return inFolder(scanFolder);
+  }
+  async function readDoc(fh) {
+    const doc = JSON.parse(await (await fh.getFile()).text());
+    if (!doc || doc.app !== 'peniwiser' || !doc.meta || !doc.data) throw new Error('nota.json no válida');
+    return doc;
+  }
+  /** Ids nuevos para los audios e imágenes de una copia (no deben pisar los de la original). */
+  function freshMediaIds(data) {
+    const remap = new Map();
+    const fresh = (o) => { const nid = uid(); remap.set(o.id, nid); return { ...o, id: nid }; };
+    data.texts = (data.texts || []).map((t) => (isAudio(t) ? fresh(t) : t));
+    data.images = (data.images || []).map(fresh);
+    return remap;
+  }
+  /** Guarda en local una nota leída de la carpeta. Con `asCopy`, como nota nueva "(conflicto)". */
+  async function importDoc(dir, doc, mod, asCopy) {
+    const id = asCopy ? uid() : doc.meta.id;
+    const meta = { ...doc.meta, id }, data = { ...doc.data, id };
+    const remap = asCopy ? freshMediaIds(data) : new Map();
+    if (asCopy) meta.name += ' (conflicto)';
+    const md = await tryDir(dir, 'media');
+    if (md) {
+      const files = new Map();
+      for await (const [name, fh] of md.entries()) if (fh.kind === 'file') files.set(name.replace(/\.[^.]*$/, ''), fh);
+      for (const oid of mediaIds(doc.data)) {
+        const nid = remap.get(oid) || oid, fh = files.get(oid);
+        if (!fh || (await Store.getAudio(nid))) continue;
+        const f = await fh.getFile();
+        const type = EXT_TYPE[f.name.split('.').pop().toLowerCase()] || f.type;
+        await Store.putAudio({ id: nid, noteId: id, blob: new Blob([await f.arrayBuffer()], { type }) });
+      }
+    }
+    await Store.put(meta, data, true);
+    if (asCopy) { await writeNote(id); return id; }
+    folderState[id] = { mod, updated: meta.updated };
+    saveFolderState();
+    // la nota abierta se recarga con la versión nueva, en la misma vista
+    if (note && note.id === id) {
+      const v = { ...view };
+      const n = hydrateNote(meta, data);
+      n.view = v;
+      leaveNote();
+      setNote(n);
+      toast('Nota actualizada con los cambios de otro equipo');
+    }
+    return id;
+  }
+  /** Copia la versión local como nota nueva "(conflicto)", con sus medios. */
+  async function copyLocalAsConflict(id) {
+    const [meta, data] = await Promise.all([Store.getMeta(id), Store.getData(id)]);
+    const nid = uid(), d = { ...structuredClone(data), id: nid };
+    const remap = freshMediaIds(d);
+    for (const [oid, mid] of remap) { const rec = await Store.getAudio(oid); if (rec && rec.blob) await Store.putAudio({ id: mid, noteId: nid, blob: rec.blob }); }
+    await Store.put({ ...meta, id: nid, name: meta.name + ' (conflicto)' }, d, true);
+    await writeNote(nid);
+  }
+  async function scanFolder() {
+    if (!folder || !folderOk) return;
+    const slow = setTimeout(() => toast('Leyendo las notas de la carpeta…'), 1500);
+    let changed = false, conflicts = 0, failed = 0;
+    try {
+      await saveNow();
+      const dirs = new Map(), tomb = new Set();
+      for await (const [name, h] of folder.entries()) {
+        if (h.kind !== 'directory') continue;
+        if (name === '_borradas') { for await (const k of h.keys()) tomb.add(k); } else dirs.set(name, h);
+      }
+      const locals = new Map((await Store.allMeta()).map((m) => [m.id, m]));
+      for (const [name, dir] of dirs) {
+        try {
+          // copias en conflicto de OneDrive o Drive: "nota-NOMBREPC.json", "nota (1).json"
+          let main = null;
+          for await (const [n, fh] of dir.entries()) {
+            if (fh.kind !== 'file' || !/^nota.*\.json$/i.test(n)) continue;
+            if (n === 'nota.json') { main = fh; continue; }
+            await importDoc(dir, await readDoc(fh), 0, true);
+            await dir.removeEntry(n);
+            changed = true; conflicts++;
+          }
+          if (!main) continue;
+          const file = await main.getFile();
+          const st = folderState[name], L = locals.get(name);
+          if (st && file.lastModified === st.mod) {
+            if (L && L.updated !== st.updated) await writeNote(name); // solo cambió lo local
+            continue;
+          }
+          const doc = await readDoc(main);
+          const R = doc.meta;
+          if (R.id !== name) { // carpeta duplicada por la sincronización ("id (1)")
+            await importDoc(dir, doc, 0, true);
+            await folder.removeEntry(name, { recursive: true });
+            changed = true; conflicts++;
+            continue;
+          }
+          if (!L) { await importDoc(dir, doc, file.lastModified); changed = true; continue; }
+          if (R.updated === L.updated) { folderState[name] = { mod: file.lastModified, updated: L.updated }; saveFolderState(); continue; }
+          const localChanged = !st || L.updated !== st.updated, remoteChanged = !st || R.updated !== st.updated;
+          const openDirty = note && note.id === name && note.dirty;
+          if (!localChanged && !openDirty) { await importDoc(dir, doc, file.lastModified); changed = true; }
+          else if (!remoteChanged) await writeNote(name);
+          else {
+            // las dos versiones cambiaron: se queda la más reciente y la otra se guarda aparte
+            if (R.updated > L.updated && !openDirty) { await copyLocalAsConflict(name); await importDoc(dir, doc, file.lastModified); }
+            else { await importDoc(dir, doc, 0, true); await writeNote(name); }
+            changed = true; conflicts++;
+          }
+        } catch (e) {
+          if (e && (e.name === 'NotAllowedError' || e.name === 'SecurityError')) throw e;
+          console.warn('nota de la carpeta no leída', name, e);
+          failed++;
+        }
+      }
+      for (const [id, L] of locals) {
+        if (dirs.has(id)) continue;
+        const st = folderState[id];
+        if (tomb.has(id) && st && L.updated === st.updated) {
+          // borrada en otro equipo y sin cambios aquí desde entonces
+          await Store.del(id, true);
+          await Store.delAudioOfNote(id).catch(() => {});
+          delete folderState[id];
+          changed = true;
+          if (note && note.id === id) {
+            note.dirty = false; note.viewDirty = false; note.persisted = false;
+            leaveNote();
+            const next = [...locals.values()].filter((m) => m.id !== id && dirs.has(m.id)).sort((a, b) => b.updated - a.updated)[0];
+            if (!(next && await openNote(next.id))) setNote(createNote());
+            toast('La nota se borró en otro equipo');
+          }
+        } else {
+          if (tomb.has(id)) await (await folder.getDirectoryHandle('_borradas')).removeEntry(id).catch(() => {});
+          await writeNote(id);
+        }
+      }
+      saveFolderState();
+      scheduleIndex();
+      if (changed) { metaCache = await Store.allMeta(); renderNotesList(); }
+      if (conflicts) toast(conflicts === 1 ? 'Una nota se editó en dos equipos: la otra versión está como "(conflicto)"' : `${conflicts} notas en conflicto: busca "(conflicto)" en la lista`);
+      if (failed) setFolderStatus('error', `${failed === 1 ? 'Una nota' : failed + ' notas'} de «${folder.name}» no se ${failed === 1 ? 'pudo' : 'pudieron'} leer. ¿Sin conexión?`);
+      else setFolderStatus(folderTimers.size ? 'pending' : 'ok');
+    } finally { clearTimeout(slow); }
+  }
+  addEventListener('focus', () => folderScan());
+  addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') folderScan();
+    else folderFlush();
+  });
+
+  /* ---- configuración ---- */
+  function renderFolderRow() {
+    const row = settingsEl.querySelector('[data-f="folder"]');
+    if (!row) return;
+    const sub = row.querySelector('.st-sub'), btns = row.querySelector('.st-btns');
+    if (!window.showDirectoryPicker) {
+      sub.textContent = 'Este navegador no permite elegir carpetas. Usa Edge o Chrome de escritorio.';
+      btns.innerHTML = '';
+      return;
+    }
+    if (!folder) {
+      sub.innerHTML = 'Ninguna. Elige una carpeta dentro de OneDrive, Google Drive o Dropbox (p. ej. <b>Escritorio\\Peniwiser</b>) para tener las notas en todos tus equipos.';
+      btns.innerHTML = '<button class="btn primary" data-a="pick">Elegir carpeta</button>';
+    } else {
+      const st = { ok: 'sincronizada ' + relTime(folderLast), pending: 'guardando cambios…', perm: 'falta el permiso', error: folderErr, off: '' }[folderStatus];
+      sub.innerHTML = `<b>${esc(folder.name)}</b> · ${esc(st)}`;
+      btns.innerHTML = (folderOk ? '' : '<button class="btn primary" data-a="reconnect">Reconectar</button>') +
+        '<button class="btn st-btn" data-a="forget">Dejar de usar</button><button class="btn st-btn" data-a="pick">Cambiar</button>';
+    }
+    const on = (a, fn) => { const b = btns.querySelector(`[data-a="${a}"]`); if (b) b.addEventListener('click', fn); };
+    on('pick', chooseFolder);
+    on('reconnect', reconnectFolder);
+    on('forget', () => { if (confirm(`¿Dejar de guardar en «${folder.name}»?\nLas notas siguen en este navegador y en la carpeta.`)) forgetFolder(); });
+  }
 
   /* ============================ tema ============================ */
   function setTheme(t) {
@@ -4060,6 +4434,10 @@
   /* ---- datos y copias ---- */
   async function buildDataTab(body) {
     body.innerHTML = `
+      <div class="st-row" data-f="folder">
+        <div class="st-txt"><div class="st-label">Carpeta de notas</div><div class="st-sub"></div></div>
+        <div class="st-btns"></div>
+      </div>
       <div class="st-row">
         <div class="st-txt"><div class="st-label">Espacio usado</div><div class="st-sub" data-f="usage">Calculando…</div></div>
       </div>
@@ -4072,12 +4450,13 @@
         <div class="st-btns"><button class="btn st-btn" data-a="restore">Restaurar</button><button class="btn primary" data-a="backup">Guardar copia</button></div>
       </div>
       <div class="st-row">
-        <div class="st-txt"><div class="st-label">Recordarme hacer copia</div><div class="st-sub">Solo si has cambiado algo desde la última.</div></div>
+        <div class="st-txt"><div class="st-label">Recordarme hacer copia</div><div class="st-sub">Solo si has cambiado algo desde la última y no usas una carpeta de notas.</div></div>
         <div class="seg" data-pref="backupDays"><button data-v="0">Nunca</button><button data-v="3">Cada 3 días</button><button data-v="7">Cada semana</button><button data-v="30">Cada mes</button></div>
       </div>
       <div class="st-note">Las notas se guardan en este navegador. La copia (<b>.peniwiser</b>) reúne todas las notas,
         con sus audios e imágenes, en un solo archivo: guárdala en una carpeta de OneDrive, Google Drive o Dropbox.
         También se pueden restaurar las copias <b>.json</b> antiguas.</div>`;
+    renderFolderRow();
     body.querySelector('[data-a="backup"]').addEventListener('click', exportBackup);
     body.querySelector('[data-a="restore"]').addEventListener('click', () => $('#importInput').click());
     const seg = body.querySelector('[data-pref="backupDays"]');
@@ -4106,7 +4485,7 @@
   const PTR_COLORS = ['#1f2328', '#e03131', '#f76707', '#f59f00', '#2f9e44', '#1971c2', '#6741d9', '#c2255c'];
 
   /* ---- cerrar menús al pulsar fuera ---- */
-  const isUi = (t) => [toolbar, flyout, layersEl, menuEl, $('#topbar'), zoomBox, $('#dictation'), settingsEl, hudEl, imgSelEl, wheelEl, backupEl].some((el) => el.contains(t));
+  const isUi = (t) => [toolbar, flyout, layersEl, menuEl, $('#topbar'), zoomBox, $('#dictation'), settingsEl, hudEl, imgSelEl, wheelEl, backupEl, folderEl].some((el) => el.contains(t));
   document.addEventListener('pointerdown', (e) => {
     const t = e.target;
     // fijar la punta del puntero donde se toque
@@ -4282,9 +4661,9 @@
     setInterval(() => { if (dpr() !== lastDpr) { lastDpr = dpr(); onResize(); } }, 1000);
     refreshMicDevices();
     protectStorage();
-    checkBackupReminder();
+    folderInit().catch(folderFail).finally(checkBackupReminder);
     setInterval(checkBackupReminder, 3600000);
-    if (window.peniwiserTest) window.peniwiserTest({ get note() { return note; }, get view() { return view; }, prefs, undo, redo, addLayer, saveNow, exportPNG, composeNote, contentBounds, fitView, toggleRecording, toggleAudio, openSettings, Store, exportBackup, importBackup, makeThumb, createTextNote, dropPlacing, insertImageFile, selectImage, get selectedImage() { return selectedImage; }, buildStroke, requestRender, zoomAt, renderStats, get rendered() { return rendered; } });
+    if (window.peniwiserTest) window.peniwiserTest({ get note() { return note; }, get view() { return view; }, prefs, undo, redo, addLayer, saveNow, exportPNG, composeNote, contentBounds, fitView, toggleRecording, toggleAudio, openSettings, Store, exportBackup, importBackup, useFolder, folderScan: () => folderScan(true), folderFlush, get folderState() { return folderState; }, get folderStatus() { return folderStatus; }, openNote, makeThumb, createTextNote, dropPlacing, insertImageFile, selectImage, get selectedImage() { return selectedImage; }, buildStroke, requestRender, zoomAt, renderStats, get rendered() { return rendered; } });
   }
   init();
 })();

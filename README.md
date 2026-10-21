@@ -115,6 +115,13 @@ las borre aunque falte espacio. Usa **☰ → Guardar copia de seguridad** de ve
 (también lee las copias `.json` antiguas). En **Configuración → Datos y copias** se ve el espacio usado
 y se elige cada cuánto recordar la copia (por defecto, cada semana si hubo cambios).
 
+**Carpeta de notas (OneDrive, Google Drive, Dropbox):** en **Configuración → Datos y copias → Elegir
+carpeta** se elige una carpeta, p. ej. `Escritorio\Peniwiser`. Peniwiser guarda allí cada nota
+(`<id>/nota.json` y `<id>/media/`) unos segundos después de cada cambio, y al abrir o volver a la
+ventana lee lo que se haya cambiado desde otro equipo. Si una nota se editó en dos equipos a la vez,
+se conservan las dos versiones: la otra aparece como "(conflicto)". Edge pregunta el permiso para la
+carpeta; con "Permitir en todas las visitas" no vuelve a preguntar.
+
 ## Archivos
 - `index.html`, `css/style.css`, `js/app.js` — la aplicación
 - `js/stt-worker.js`, `js/vendor/` — transcripción local (transformers.js 3.8.1 + ONNX Runtime)

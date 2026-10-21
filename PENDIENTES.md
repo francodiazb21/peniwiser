@@ -15,23 +15,26 @@ allí las notas como archivos. Si esa carpeta está dentro de OneDrive, Google D
 el programa de sincronización se encarga del resto. Sin cuentas, sin OAuth y sin registrar ninguna app.
 Usa la File System Access API (`showDirectoryPicker`), así que funciona en Edge y Chrome de escritorio.
 
-- [ ] Configuración → "Carpeta de notas" → Elegir carpeta. Sugerir crear una subcarpeta `Peniwiser`
+- [x] Configuración → "Carpeta de notas" → Elegir carpeta. Sugerir crear una subcarpeta `Peniwiser`
   (p. ej. `Escritorio\Peniwiser`, que ya se sincroniza con OneDrive). El navegador no deja elegir
   carpetas del sistema y puede negarse con la carpeta de usuario o el Escritorio entero.
-- [ ] Guardar el *handle* de la carpeta en IndexedDB para recordarla entre sesiones.
-- [ ] Permiso: al abrir, `queryPermission` / `requestPermission`. Edge y Chrome ofrecen "Permitir en
+- [x] Guardar el *handle* de la carpeta en IndexedDB para recordarla entre sesiones.
+- [x] Permiso: al abrir, `queryPermission` / `requestPermission`. Edge y Chrome ofrecen "Permitir en
   todas las visitas" para no volver a preguntar; si no, un aviso discreto "Toca para reconectar la carpeta".
-- [ ] Misma estructura de archivos que con Dropbox (`index.json`, `<idNota>/nota.json`, `media/…`),
+- [x] Misma estructura de archivos que con Dropbox (`index.json`, `<idNota>/nota.json`, `media/…`),
   para poder pasar de un sistema a otro sin convertir nada.
-- [ ] Escritura segura: escribir con `createWritable()` (se aplica entero al cerrar) y no escribir
+- [x] Escritura segura: escribir con `createWritable()` (se aplica entero al cerrar) y no escribir
   más de una vez cada pocos segundos por nota, para no saturar la sincronización de OneDrive.
-- [ ] Detectar cambios hechos desde otro equipo: al abrir y al volver a la ventana, comparar
+- [x] Detectar cambios hechos desde otro equipo: al abrir y al volver a la ventana, comparar
   `lastModified` de los archivos con lo local y recargar lo que cambió.
-- [ ] Conflictos de OneDrive y Drive: detectar copias como `nota-NOMBREPC.json` o `nota (1).json`
+- [x] Conflictos de OneDrive y Drive: detectar copias como `nota-NOMBREPC.json` o `nota (1).json`
   y ofrecer abrirlas como "<nombre> (conflicto)".
 - [ ] Archivos solo en la nube (OneDrive *Archivos a petición*): al leerlos se descargan solos.
   Mostrar "descargando…" si tarda, y probar sin conexión.
-- [ ] Mostrar en Configuración el nombre de la carpeta elegida (`handle.name`). El navegador no da la ruta completa ni puede abrirla en el Explorador.
+  *(Hecho: aviso si tarda y aviso "¿Sin conexión?" si una nota no se puede leer. Falta probarlo en tu equipo.)*
+- [x] Mostrar en Configuración el nombre de la carpeta elegida (`handle.name`). El navegador no da la ruta completa ni puede abrirla en el Explorador.
+- [ ] Nota: el `nota.json` de la carpeta es `{ app, version, meta, data }` (la miniatura va en `meta.thumb`);
+  las notas borradas dejan una marca en `_borradas/<idNota>` para borrarlas también en los otros equipos.
 - [ ] Probar con: OneDrive (tu Escritorio), Google Drive para escritorio (unidad `G:` y carpeta en
   modo espejo) y Dropbox.
 
