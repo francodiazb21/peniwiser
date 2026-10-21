@@ -200,6 +200,11 @@
     },
     allMeta() { return this.read('meta', (s) => (s instanceof Map ? [...s.values()] : s.getAll())); },
     getMeta(id) { return this.read('meta', (s) => (s instanceof Map ? s.get(id) : s.get(id))); },
+    /** Solo los textos de una nota (para buscar), sin cargar sus trazos. */
+    async getTexts(id) {
+      const rec = await this.read('data', (s) => s.get(id));
+      return rec ? rec.texts || [] : [];
+    },
     async getData(id) {
       if (!this.db) return this.mem.data.get(id);
       let rec, chunks;
@@ -3496,7 +3501,7 @@
       </div>
       <div class="panel notes-panel">
         <div class="np-head"><span>Notas<small></small></span><button class="ibtn" data-act="new" title="Nueva nota">${icon('plus')}</button></div>
-        <label class="np-search">${icon('search')}<input type="text" placeholder="Buscar notas"></label>
+        <label class="np-search">${icon('search')}<input type="text" placeholder="Buscar en las notas"></label>
         <div class="np-list"></div>
       </div>`;
     menuBtn.addEventListener('click', () => toggleMenu(!menuOpen));
@@ -3522,6 +3527,8 @@
     menuEl.querySelector('.np-search input').addEventListener('input', renderNotesList);
     const list = menuEl.querySelector('.np-list');
     list.addEventListener('click', (e) => {
+      const hit = e.target.closest('.np-hit');
+      if (hit) { openSearchHit(hit.dataset.id, hit.dataset.t); return; }
       const item = e.target.closest('.note-item');
       if (!item || e.target.closest('input')) return;
       const id = item.dataset.id;
@@ -3575,13 +3582,49 @@
     if (diff < 7 * 86400) return rtf.format(-Math.round(diff / 86400), 'day');
     return new Date(t).toLocaleDateString('es', { day: 'numeric', month: 'short', year: 'numeric' });
   }
+  /*
+   * Búsqueda: por nombre y por el contenido de las notas de texto (también las transcritas).
+   * Los textos de las notas cerradas se leen una vez (sin sus trazos) y se guardan aquí
+   * hasta que la nota cambia.
+   */
+  const searchCache = new Map(); // id → { updated, texts: [{ id, text }] }
+  let searchLoading = null;
+  const fold = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); // sin tildes ni mayúsculas
+  function ensureSearchIndex() {
+    if (searchLoading) return searchLoading;
+    const missing = metaCache.filter((m) => m.id !== note.id && (!searchCache.has(m.id) || searchCache.get(m.id).updated !== m.updated));
+    if (!missing.length) return null;
+    searchLoading = (async () => {
+      for (const m of missing) {
+        try { searchCache.set(m.id, { updated: m.updated, texts: (await Store.getTexts(m.id)).filter((t) => t.text).map((t) => ({ id: t.id, text: t.text })) }); }
+        catch { searchCache.set(m.id, { updated: m.updated, texts: [] }); }
+      }
+    })().finally(() => { searchLoading = null; if (menuOpen) renderNotesList(); });
+    return searchLoading;
+  }
+  /** Fragmento del texto alrededor de la coincidencia, con ella resaltada. */
+  function snippet(text, fq, len) {
+    const i = fold(text).indexOf(fq);
+    const a = Math.max(0, i - 30), b = Math.min(text.length, i + len + 50);
+    return (a > 0 ? '…' : '') + esc(text.slice(a, i)) + '<mark>' + esc(text.slice(i, i + len)) + '</mark>' + esc(text.slice(i + len, b)) + (b < text.length ? '…' : '');
+  }
   function renderNotesList() {
     const list = menuEl.querySelector('.np-list');
-    const q = menuEl.querySelector('.np-search input').value.trim().toLowerCase();
+    const q = menuEl.querySelector('.np-search input').value.trim();
+    const fq = fold(q);
     const items = metaCache.filter((m) => m.id !== note.id);
     items.push({ id: note.id, name: note.name, updated: note.updated, thumb: note.thumb });
     items.sort((a, b) => b.updated - a.updated);
-    const shown = items.filter((m) => !q || m.name.toLowerCase().includes(q));
+    let shown = items;
+    if (fq) {
+      ensureSearchIndex();
+      shown = [];
+      for (const m of items) {
+        const texts = m.id === note.id ? note.texts.filter((t) => t.text) : (searchCache.get(m.id) || { texts: [] }).texts;
+        const hits = texts.filter((t) => fold(t.text).includes(fq));
+        if (hits.length || fold(m.name).includes(fq)) shown.push({ ...m, hits });
+      }
+    }
     menuEl.querySelector('.np-head small').textContent = ' ' + items.length;
     list.innerHTML = shown.length ? shown.map((m) => `
       <div class="note-item ${m.id === note.id ? 'current' : ''}" data-id="${m.id}">
@@ -3591,7 +3634,15 @@
           <button class="ibtn ren" title="Renombrar">${icon('edit')}</button>
           <button class="ibtn del" title="Eliminar nota">${icon('trash')}</button>
         </div>
-      </div>`).join('') : '<div class="np-empty">No hay notas que coincidan</div>';
+      </div>${(m.hits || []).slice(0, 4).map((t) => `<div class="np-hit" data-id="${m.id}" data-t="${esc(t.id)}" title="Ir a esta nota de texto">${snippet(t.text, fq, q.length)}</div>`).join('')}${m.hits && m.hits.length > 4 ? `<div class="np-more">y ${m.hits.length - 4} más</div>` : ''}`).join('')
+      : `<div class="np-empty">${searchLoading ? 'Buscando…' : 'No hay notas que coincidan'}</div>`;
+  }
+  /** Abre la nota (si hace falta) y lleva la vista a una de sus notas de texto. */
+  async function openSearchHit(noteId, textId) {
+    toggleMenu(false);
+    if (noteId !== note.id && !(await openNote(noteId))) return;
+    const t = textById(textId);
+    if (t) goToText(t);
   }
 
   /* ---- operaciones de notas ---- */
@@ -5042,7 +5093,7 @@
     protectStorage();
     folderInit().catch(folderFail).finally(checkBackupReminder);
     setInterval(checkBackupReminder, 3600000);
-    if (window.peniwiserTest) window.peniwiserTest({ get note() { return note; }, get view() { return view; }, prefs, undo, redo, addLayer, saveNow, exportPNG, composeNote, contentBounds, fitView, toggleRecording, toggleAudio, openSettings, Store, exportBackup, importBackup, useFolder, folderScan: () => folderScan(true), folderFlush, get folderState() { return folderState; }, get folderStatus() { return folderStatus; }, openNote, makeThumb, createTextNote, dropPlacing, insertImageFile, selectImage, get selectedImage() { return selectedImage; }, setLasso, get sel() { return sel; }, deleteSelection, duplicateSelection, copySelection, pasteStrokes, buildStroke, requestRender, zoomAt, renderStats, get rendered() { return rendered; } });
+    if (window.peniwiserTest) window.peniwiserTest({ get note() { return note; }, get view() { return view; }, prefs, undo, redo, addLayer, saveNow, exportPNG, composeNote, contentBounds, fitView, toggleRecording, toggleAudio, openSettings, Store, exportBackup, importBackup, useFolder, folderScan: () => folderScan(true), folderFlush, get folderState() { return folderState; }, get folderStatus() { return folderStatus; }, openNote, makeThumb, createTextNote, dropPlacing, insertImageFile, selectImage, get selectedImage() { return selectedImage; }, setLasso, get sel() { return sel; }, deleteSelection, duplicateSelection, copySelection, pasteStrokes, toggleMenu, openSearchHit, buildStroke, requestRender, zoomAt, renderStats, get rendered() { return rendered; } });
   }
   init();
 })();

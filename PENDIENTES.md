@@ -78,7 +78,7 @@ IndexedDB sigue siendo la caché local: la app funciona sin conexión y sincroni
 
 ## 5. Funciones nuevas
 - [x] Selección con lazo: mover, escalar, copiar y borrar trazos. *(Botón bajo el borrador o tecla S; Supr, Esc, Ctrl+C/X/V/D; se puede pegar en otra nota.)*
-- [ ] Buscar en las notas (las transcripciones ya son texto) y saltar al resultado.
+- [x] Buscar en las notas (las transcripciones ya son texto) y saltar al resultado. *(Menú ☰ → «Buscar en las notas»: busca en nombres y textos, sin distinguir tildes.)*
 - [ ] Exportar a PDF y SVG, además de PNG.
 - [ ] Formas básicas (línea recta, rectángulo, círculo) manteniendo pulsado al final del trazo.
 - [ ] Más idiomas en Whisper: hoy solo se distingue inglés/español (`WHISPER_LANG`); Whisper admite unos 100.
