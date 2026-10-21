@@ -93,7 +93,10 @@ window.PENIWISER_I18N = {
       'Este navegador no permite elegir carpetas. Usa Edge o Chrome de escritorio.': "This browser can't choose folders. Use desktop Edge or Chrome.",
       'Ninguna. Elige una carpeta dentro de OneDrive, Google Drive o Dropbox (p. ej.': 'None. Choose a folder inside OneDrive, Google Drive or Dropbox (e.g.',
       ') para tener las notas en todos tus equipos.': ') to have your notes on all your computers.', 'Elegir carpeta': 'Choose folder',
-      'Dejar de usar': 'Stop using', 'Cambiar': 'Change', 'Reconectar': 'Reconnect', 'Reintentar': 'Retry',
+      'Dejar de usar': 'Stop using', 'Conectar Dropbox': 'Connect Dropbox', 'Desconectar': 'Disconnect',
+      'No se pudo conectar con Dropbox': 'Could not connect to Dropbox', 'Sincronizada': 'Synced', 'Guardando cambios…': 'Saving changes…',
+      'Sin conexión: se sincronizará al volver': 'Offline: it will sync when the connection is back', 'Error al sincronizar': 'Sync error',
+      'Falta el permiso de la carpeta': 'Folder permission missing', 'Ninguna. Conecta tu Dropbox para tener las notas en todos tus equipos.': 'None. Connect your Dropbox to have your notes on all your computers.', 'Cambiar': 'Change', 'Reconectar': 'Reconnect', 'Reintentar': 'Retry',
 
       // acciones y atajos
       'Herramientas': 'Tools', 'Selección con lazo (mover, escalar, copiar)': 'Lasso selection (move, scale, copy)',
@@ -193,7 +196,9 @@ window.PENIWISER_I18N = {
       [/^Una nota de «(.*)» no se pudo leer\. ¿Sin conexión\?$/, 'A note in “$1” could not be read. Offline?'],
       [/^(\d+) notas de «(.*)» no se pudieron leer\. ¿Sin conexión\?$/, '$1 notes in “$2” could not be read. Offline?'],
       [/^· sincronizada (.*)$/, (m, tr) => `· synced ${tr(m[1])}`],
-      [/^· (guardando cambios…|falta el permiso)$/, (m) => (m[1] === 'falta el permiso' ? '· permission missing' : '· saving changes…')],
+      [/^· (guardando cambios…|falta el permiso|sin conexión)$/, (m) => ({ 'falta el permiso': '· permission missing', 'sin conexión': '· offline' })[m[1]] || '· saving changes…'],
+      [/^Las notas dejarán de guardarse en «(.*)» y pasarán a tu Dropbox\. ¿Continuar\?$/, 'Notes will stop being saved in “$1” and move to your Dropbox. Continue?'],
+      [/^¿Desconectar Dropbox\?\nLas notas siguen en este navegador y en tu Dropbox\.$/, 'Disconnect Dropbox?\nThe notes stay in this browser and in your Dropbox.'],
       [/^(.+) en (\d+) notas? · quedan (.+) libres para Peniwiser$/, '$1 in $2 notes · $3 free for Peniwiser'],
       [/^(.+) en (\d+) notas?$/, '$1 in $2 notes'],
       [/^Última copia: (.*)$/, (m, tr) => `Last backup: ${tr(m[1])}`],

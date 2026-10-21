@@ -144,6 +144,11 @@ ventana lee lo que se haya cambiado desde otro equipo. Si una nota se editó en 
 se conservan las dos versiones: la otra aparece como "(conflicto)". Edge pregunta el permiso para la
 carpeta; con "Permitir en todas las visitas" no vuelve a preguntar.
 
+**Dropbox por API:** en equipos sin el programa de Dropbox, **Conectar Dropbox** (en la misma
+pestaña) enlaza tu cuenta con OAuth: la app solo ve su carpeta `/Apps/Peniwiser` y usa el mismo
+formato que la carpeta. Un punto junto al título indica si está sincronizada, guardando, sin
+conexión o con error. (El botón aparece cuando la app está registrada en Dropbox: ver PENDIENTES.)
+
 ## Archivos
 - `index.html`, `css/style.css` — la página y su estilo
 - `js/app.js` — arranque; el resto son módulos ES (sin compilador, el navegador los carga solos):
@@ -158,11 +163,12 @@ carpeta; con "Permitir en todas las visitas" no vuelve a preguntar.
 - `serve.js` — servidor estático local. Envía COOP/COEP para que la transcripción use varios
   núcleos; si al abrir Peniwiser hay una versión anterior del servidor en marcha, la sustituye.
 - `icons/` — iconos (`tools/make-ico.js` regenera `icon.ico`)
+- `js/dropbox.js` — conexión con Dropbox (OAuth PKCE) con la misma forma que una carpeta
 - `tests/` — pruebas automáticas con Edge headless (ver abajo)
 
 ## Pruebas
 `node tests/run.js` abre Edge sin ventana (puerto 5390, perfil nuevo: no toca tus notas) y
 comprueba dibujar, deshacer, guardar y recargar, un recorrido por toda la interfaz, copias, carpeta sincronizada, lazo, búsqueda,
-exportar, formas, bienvenida y la interfaz en inglés (menos de un minuto).
+exportar, formas, Dropbox (simulado), bienvenida y la interfaz en inglés (menos de un minuto).
 `node tests/run.js --todas` añade la prueba de esfuerzo y la de voz (descarga Whisper la
 primera vez); `node tests/run.js lazo` ejecuta solo una; `--ventana` las muestra en pantalla.

@@ -44,9 +44,11 @@ Para la versión publicada, o en equipos sin el programa de sincronización inst
 y permiso *App folder* (la app solo ve `/Apps/Peniwiser`, no el resto del Dropbox del usuario).
 IndexedDB sigue siendo la caché local: la app funciona sin conexión y sincroniza cuando puede.
 
-- [ ] Registrar la app en el panel de desarrolladores de Dropbox: tipo *Scoped access*, *App folder*, permisos `files.content.read` / `files.content.write`, URI de redirección `http://127.0.0.1:5317/` (y luego la del dominio publicado).
-- [ ] Botón "Conectar Dropbox" en Configuración: OAuth PKCE con token de refresco guardado en local. Botón "Desconectar".
-- [ ] Estructura de archivos en Dropbox, una carpeta por nota:
+- [ ] **(Tú)** Registrar la app en el panel de desarrolladores de Dropbox: tipo *Scoped access*, *App folder*, permisos `files.content.read` / `files.content.write`, URI de redirección `http://127.0.0.1:5317/` (y luego la del dominio publicado).
+  Después, pega la *App key* en `DROPBOX_APP_KEY` (al principio de `js/dropbox.js`) y aparecerá el botón.
+  Para probar antes de publicar, también vale `localStorage.setItem('peniwiser.dropboxKey', 'TU_CLAVE')` en la consola.
+- [x] Botón "Conectar Dropbox" en Configuración: OAuth PKCE con token de refresco guardado en local. Botón "Desconectar". *(Configuración → Datos y copias, solo cuando haya clave de app; `js/dropbox.js`.)*
+- [x] Estructura de archivos en Dropbox, una carpeta por nota: *(La misma que la carpeta: el motor de `sync.js` sirve para las dos.)*
   ```
   /Apps/Peniwiser/
     index.json                 ← lista de notas (id, nombre, fechas)
@@ -55,14 +57,14 @@ IndexedDB sigue siendo la caché local: la app funciona sin conexión y sincroni
     <idNota>/media/<id>.webm   ← audios
     <idNota>/media/<id>.png    ← imágenes
   ```
-- [ ] Subida: tras el guardado local (que ya existe), poner en cola la subida de la nota con *debounce* de unos segundos. Los medios se suben una sola vez, porque no cambian.
-- [ ] Bajada: al abrir la app y al volver a la ventana, comparar `rev` y `server_modified` con lo local y bajar lo que haya cambiado. Usar `/files/list_folder` + `list_folder/continue` (cursor) para no listar todo cada vez.
-- [ ] Conflictos (misma nota editada en dos equipos): subir con `mode: update` + `rev`. Si falla, guardar la versión local como "<nombre> (conflicto)" y avisar. No sobrescribir nunca en silencio.
-- [ ] Borrado: al borrar una nota, borrar su carpeta en Dropbox (Dropbox guarda historial 30 días, así que es recuperable).
-- [ ] Indicador de estado discreto (sincronizado / pendiente / sin conexión / error) junto al título de la nota.
-- [ ] Primera conexión: si Dropbox está vacío, subir las notas locales; si ya tiene notas (otro equipo), fusionar por id.
-- [ ] Migración: con Dropbox conectado, el cambio de origen al publicar (127.0.0.1 → dominio) deja de perder notas.
-- [ ] Probar: sin internet, token caducado, dos ventanas a la vez, nota con muchos audios, límite de peticiones (error 429 → reintentar con espera).
+- [x] Subida: tras el guardado local (que ya existe), poner en cola la subida de la nota con *debounce* de unos segundos. Los medios se suben una sola vez, porque no cambian.
+- [x] Bajada: al abrir la app y al volver a la ventana, comparar `rev` y `server_modified` con lo local y bajar lo que haya cambiado. Usar `/files/list_folder` + `list_folder/continue` (cursor) para no listar todo cada vez.
+- [x] Conflictos (misma nota editada en dos equipos): subir con `mode: update` + `rev`. Si falla, guardar la versión local como "<nombre> (conflicto)" y avisar. No sobrescribir nunca en silencio. *(La revisión de Dropbox es la identidad de cada versión: con la fecha, dos cambios del mismo segundo parecían iguales.)*
+- [x] Borrado: al borrar una nota, borrar su carpeta en Dropbox (Dropbox guarda historial 30 días, así que es recuperable).
+- [x] Indicador de estado discreto (sincronizado / pendiente / sin conexión / error) junto al título de la nota. *(Punto junto al título; también para la carpeta.)*
+- [x] Primera conexión: si Dropbox está vacío, subir las notas locales; si ya tiene notas (otro equipo), fusionar por id.
+- [x] Migración: con Dropbox conectado, el cambio de origen al publicar (127.0.0.1 → dominio) deja de perder notas.
+- [x] Probar: sin internet, token caducado, dos ventanas a la vez, nota con muchos audios, límite de peticiones (error 429 → reintentar con espera). *(Simulado en `tests/dropbox.test.js`: sin internet, token caducado, 429 y conflictos. Falta con tu cuenta real: dos ventanas a la vez y una nota con muchos audios.)*
 - [ ] Más adelante, lo mismo para las API de OneDrive (Microsoft Graph) y Google Drive, si hay usuarios que lo pidan.
 
 ## 4. Rendimiento

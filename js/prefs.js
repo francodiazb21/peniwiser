@@ -110,7 +110,9 @@ export function tr(s) {
   if (r === undefined) {
     for (const [re, to] of I18N.patterns) {
       const m = re.exec(k);
-      if (m) { r = typeof to === 'function' ? to(m, tr) : k.replace(re, to); break; }
+      if (!m) continue;
+      r = typeof to === 'function' ? to(m, tr) : k.replace(re, to);
+      if (r !== undefined) break; // undefined: este patrón no sabe traducirlo, probar el siguiente
     }
   }
   if (r === undefined || r === k) return s;

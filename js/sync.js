@@ -6,11 +6,14 @@ import { isAudio } from './texts.js';
 import { leaveNote, openNote, relTime, renderNotesList, setNote } from './notes.js';
 import { MEDIA_EXT, extOf, hideBackupReminder } from './backup.js';
 import { settingsEl, settingsOpen, settingsTab } from './settings.js';
+import { dropboxAccount, dropboxConnect, dropboxDisconnect, dropboxHandleRedirect, dropboxKey, dropboxLoad, dropboxRoot } from './dropbox.js';
 
 /* ============================ carpeta sincronizada ============================ */
 /*
  * El usuario elige una carpeta (mejor dentro de OneDrive, Google Drive o Dropbox) y Peniwiser
  * guarda allí una copia de cada nota; el programa de sincronización la lleva a los otros equipos.
+ * O conecta su cuenta de Dropbox (dropbox.js): un objeto con la misma forma que una carpeta,
+ * así que todo lo de abajo sirve igual para los dos.
  * IndexedDB sigue siendo lo principal: la carpeta se actualiza unos segundos después.
  *   index.json                 ← lista de notas (solo informativa: manda lo que hay en las carpetas)
  *   <idNota>/nota.json         ← { app, version, meta, data }
@@ -29,6 +32,10 @@ export const folderTimers = new Map(), folderWritten = new Map(), folderMedia = 
 export const inFolder = (fn) => (folderChain = folderChain.then(fn, fn).catch(folderFail));
 export const mediaIds = (data) => [...(data.texts || []).filter(isAudio).map((t) => t.id), ...(data.images || []).map((im) => im.id)];
 export const isNotFound = (e) => e && (e.name === 'NotFoundError' || e.name === 'TypeMismatchError');
+/** Identidad de la versión de un archivo: su fecha, o la revisión en Dropbox (que la sabe sin descargarlo). */
+export const modOf = async (fh) => (fh.modified ? fh.modified() : (await fh.getFile()).lastModified);
+const syncDot = $('#syncDot');
+const STATUS_TEXT = { ok: 'Sincronizada', pending: 'Guardando cambios…', offline: 'Sin conexión: se sincronizará al volver', error: 'Error al sincronizar', perm: 'Falta el permiso de la carpeta' };
 
 export async function writeFile(dir, name, content) {
   const fh = await dir.getFileHandle(name, { create: true });
@@ -43,6 +50,10 @@ export async function tryDir(dir, name) { try { return await dir.getDirectoryHan
 export function setFolderStatus(s, err = '') {
   folderStatus = s; folderErr = err;
   if (s === 'ok') folderLast = Date.now();
+  // punto junto al título: sincronizada / guardando / sin conexión / error
+  syncDot.hidden = s === 'off';
+  syncDot.className = 'sd-' + s;
+  syncDot.title = tr(STATUS_TEXT[s] || '') + (folder ? ' · ' + folder.name : '');
   if (s === 'perm' || s === 'error') {
     folderEl.innerHTML = s === 'perm'
       ? `<span>Peniwiser necesita permiso para usar la carpeta «${esc(folder.name)}».</span><button class="btn primary" data-a="go">Reconectar</button>`
@@ -56,18 +67,23 @@ export function folderFail(e) {
   console.error('carpeta', e);
   if (!folder) return;
   if (e && (e.name === 'NotAllowedError' || e.name === 'SecurityError')) { folderOk = false; setFolderStatus('perm'); }
+  else if ((e && e.name === 'NetworkError') || !navigator.onLine) setFolderStatus('offline');
   else if (isNotFound(e)) setFolderStatus('error', `No se encuentra la carpeta «${folder.name}». ¿La has movido o borrado?`);
   else setFolderStatus('error', `No se pudo sincronizar con la carpeta «${folder.name}».`);
 }
 export function saveFolderState() { clearTimeout(stateTimer); stateTimer = setTimeout(() => Store.kvSet('folderState', folderState).catch(() => {}), 500); }
 
 export async function folderInit() {
-  if (!window.showDirectoryPicker) return;
+  // ¿vuelve de conectar Dropbox?
+  try {
+    if (await dropboxHandleRedirect()) { await useFolder(dropboxRoot()); return; }
+  } catch (e) { console.error(e); toast('No se pudo conectar con Dropbox'); }
   try {
     folder = (await Store.kvGet('folder')) || null;
     folderState = (await Store.kvGet('folderState')) || {};
   } catch { folder = null; }
-  if (!folder) return;
+  if (folder && folder.dropbox && !folder.entries) folder = (await dropboxLoad().catch(() => false)) ? dropboxRoot() : null;
+  if (!folder || (!folder.dropbox && !window.showDirectoryPicker)) { folder = null; return; }
   // Edge y Chrome recuerdan el permiso si se eligió "Permitir en todas las visitas"
   try {
     if ((await folder.queryPermission({ mode: 'readwrite' })) === 'granted') { folderOk = true; await folderScan(true); }
@@ -103,7 +119,8 @@ export async function useFolder(h) {
   for (const t of folderTimers.values()) clearTimeout(t);
   folderTimers.clear(); folderMedia.clear(); folderWritten.clear();
   folder = h; folderOk = true; folderState = {};
-  await Store.kvSet('folder', h).catch(() => {});
+  // Dropbox no se puede guardar como handle: basta con una marca (los tokens van aparte)
+  await Store.kvSet('folder', h.dropbox ? { dropbox: true } : h).catch(() => {});
   await Store.kvSet('folderState', folderState).catch(() => {});
   hideBackupReminder();
   await folderScan(true);
@@ -111,6 +128,7 @@ export async function useFolder(h) {
 }
 export async function forgetFolder() {
   await folderChain;
+  if (folder && folder.dropbox) await dropboxDisconnect();
   for (const t of folderTimers.values()) clearTimeout(t);
   folderTimers.clear();
   folder = null; folderOk = false; folderState = {};
@@ -125,7 +143,12 @@ export function folderQueue(id) {
   const wait = Math.max(1000, (folderWritten.get(id) || 0) + FOLDER_GAP - Date.now());
   folderTimers.set(id, setTimeout(() => inFolder(async () => {
     folderTimers.delete(id);
-    await writeNote(id);
+    try { await writeNote(id); }
+    catch (e) {
+      // Dropbox rechazó la subida porque otro equipo la cambió: repasar (resuelve el conflicto)
+      if (e.name !== 'ConflictError') throw e;
+      await scanFolder();
+    }
     scheduleIndex();
     if (!folderTimers.size) setFolderStatus('ok');
   }), wait));
@@ -159,7 +182,7 @@ export async function writeNote(id) {
     for await (const name of md.keys()) if (!keep.has(name.replace(/\.[^.]*$/, ''))) await md.removeEntry(name).catch(() => {});
   }
   const fh = await writeFile(dir, 'nota.json', JSON.stringify({ app: 'peniwiser', version: 1, meta, data }));
-  folderState[id] = { mod: (await fh.getFile()).lastModified, updated: meta.updated };
+  folderState[id] = { mod: await modOf(fh), updated: meta.updated };
   folderWritten.set(id, Date.now());
   saveFolderState();
 }
@@ -250,9 +273,10 @@ export async function copyLocalAsConflict(id) {
 export async function scanFolder() {
   if (!folder || !folderOk) return;
   const slow = setTimeout(() => toast('Leyendo las notas de la carpeta…'), 1500);
-  let changed = false, conflicts = 0, failed = 0;
+  let changed = false, conflicts = 0, failed = 0, retry = false;
   try {
     await saveNow(false);
+    if (folder.refresh) await folder.refresh(); // Dropbox: traer la lista de cambios
     const dirs = new Map(), tomb = new Set();
     for await (const [name, h] of folder.entries()) {
       if (h.kind !== 'directory') continue;
@@ -271,9 +295,9 @@ export async function scanFolder() {
           changed = true; conflicts++;
         }
         if (!main) continue;
-        const file = await main.getFile();
+        const mod = await modOf(main);
         const st = folderState[name], L = locals.get(name);
-        if (st && file.lastModified === st.mod) {
+        if (st && mod === st.mod) {
           if (L && L.updated !== st.updated) await writeNote(name); // solo cambió lo local
           continue;
         }
@@ -285,20 +309,21 @@ export async function scanFolder() {
           changed = true; conflicts++;
           continue;
         }
-        if (!L) { await importDoc(dir, doc, file.lastModified); changed = true; continue; }
-        if (R.updated === L.updated) { folderState[name] = { mod: file.lastModified, updated: L.updated }; saveFolderState(); continue; }
+        if (!L) { await importDoc(dir, doc, mod); changed = true; continue; }
+        if (R.updated === L.updated) { folderState[name] = { mod, updated: L.updated }; saveFolderState(); continue; }
         const localChanged = !st || L.updated !== st.updated, remoteChanged = !st || R.updated !== st.updated;
         const openDirty = note && note.id === name && note.dirty;
-        if (!localChanged && !openDirty) { await importDoc(dir, doc, file.lastModified); changed = true; }
+        if (!localChanged && !openDirty) { await importDoc(dir, doc, mod); changed = true; }
         else if (!remoteChanged) await writeNote(name);
         else {
           // las dos versiones cambiaron: se queda la más reciente y la otra se guarda aparte
-          if (R.updated > L.updated && !openDirty) { await copyLocalAsConflict(name); await importDoc(dir, doc, file.lastModified); }
+          if (R.updated > L.updated && !openDirty) { await copyLocalAsConflict(name); await importDoc(dir, doc, mod); }
           else { await importDoc(dir, doc, 0, true); await writeNote(name); }
           changed = true; conflicts++;
         }
       } catch (e) {
-        if (e && (e.name === 'NotAllowedError' || e.name === 'SecurityError')) throw e;
+        if (e && (e.name === 'NotAllowedError' || e.name === 'SecurityError' || e.name === 'NetworkError')) throw e;
+        if (e && e.name === 'ConflictError') { retry = true; continue; } // cambió mientras tanto: otra vuelta
         console.warn('nota de la carpeta no leída', name, e);
         failed++;
       }
@@ -328,11 +353,13 @@ export async function scanFolder() {
     scheduleIndex();
     if (changed) { setMetaCache(await Store.allMeta()); renderNotesList(); }
     if (conflicts) toast(conflicts === 1 ? 'Una nota se editó en dos equipos: la otra versión está como "(conflicto)"' : `${conflicts} notas en conflicto: busca "(conflicto)" en la lista`);
+    if (retry) setTimeout(() => folderScan(true), 1500);
     if (failed) setFolderStatus('error', `${failed === 1 ? 'Una nota' : failed + ' notas'} de «${folder.name}» no se ${failed === 1 ? 'pudo' : 'pudieron'} leer. ¿Sin conexión?`);
     else setFolderStatus(folderTimers.size ? 'pending' : 'ok');
   } finally { clearTimeout(slow); }
 }
 addEventListener('focus', () => folderScan());
+addEventListener('online', () => { if (folderStatus === 'offline') folderScan(true); });
 addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') folderScan();
   else folderFlush();
@@ -343,22 +370,32 @@ export function renderFolderRow() {
   const row = settingsEl.querySelector('[data-f="folder"]');
   if (!row) return;
   const sub = row.querySelector('.st-sub'), btns = row.querySelector('.st-btns');
-  if (!window.showDirectoryPicker) {
-    sub.textContent = 'Este navegador no permite elegir carpetas. Usa Edge o Chrome de escritorio.';
-    btns.innerHTML = '';
-    return;
-  }
+  const picker = !!window.showDirectoryPicker, dbx = !!dropboxKey();
+  const dbxBtn = dbx ? '<button class="btn st-btn" data-a="dropbox">Conectar Dropbox</button>' : '';
   if (!folder) {
-    sub.innerHTML = 'Ninguna. Elige una carpeta dentro de OneDrive, Google Drive o Dropbox (p. ej. <b>Escritorio\\Peniwiser</b>) para tener las notas en todos tus equipos.';
-    btns.innerHTML = '<button class="btn primary" data-a="pick">Elegir carpeta</button>';
+    if (!picker && !dbx) { sub.textContent = 'Este navegador no permite elegir carpetas. Usa Edge o Chrome de escritorio.'; btns.innerHTML = ''; return; }
+    sub.innerHTML = picker
+      ? 'Ninguna. Elige una carpeta dentro de OneDrive, Google Drive o Dropbox (p. ej. <b>Escritorio\\Peniwiser</b>) para tener las notas en todos tus equipos.'
+      : 'Ninguna. Conecta tu Dropbox para tener las notas en todos tus equipos.';
+    btns.innerHTML = dbxBtn + (picker ? '<button class="btn primary" data-a="pick">Elegir carpeta</button>' : '');
   } else {
-    const st = { ok: 'sincronizada ' + relTime(folderLast), pending: 'guardando cambios…', perm: 'falta el permiso', error: folderErr, off: '' }[folderStatus];
-    sub.innerHTML = `<b>${esc(folder.name)}</b> · ${esc(st)}`;
-    btns.innerHTML = (folderOk ? '' : '<button class="btn primary" data-a="reconnect">Reconectar</button>') +
-      '<button class="btn st-btn" data-a="forget">Dejar de usar</button><button class="btn st-btn" data-a="pick">Cambiar</button>';
+    const st = { ok: 'sincronizada ' + relTime(folderLast), pending: 'guardando cambios…', perm: 'falta el permiso', offline: 'sin conexión', error: folderErr, off: '' }[folderStatus];
+    const who = folder.dropbox && dropboxAccount() ? ` (${esc(dropboxAccount())})` : '';
+    sub.innerHTML = `<b>${esc(folder.name)}</b>${who} · ${esc(st)}`;
+    btns.innerHTML = folder.dropbox ? '<button class="btn st-btn" data-a="forget">Desconectar</button>'
+      : (folderOk ? '' : '<button class="btn primary" data-a="reconnect">Reconectar</button>') +
+        '<button class="btn st-btn" data-a="forget">Dejar de usar</button><button class="btn st-btn" data-a="pick">Cambiar</button>' + dbxBtn;
   }
   const on = (a, fn) => { const b = btns.querySelector(`[data-a="${a}"]`); if (b) b.addEventListener('click', fn); };
   on('pick', chooseFolder);
   on('reconnect', reconnectFolder);
-  on('forget', () => { if (ask(`¿Dejar de guardar en «${folder.name}»?\nLas notas siguen en este navegador y en la carpeta.`)) forgetFolder(); });
+  on('dropbox', async () => {
+    if (folder && !ask(`Las notas dejarán de guardarse en «${folder.name}» y pasarán a tu Dropbox. ¿Continuar?`)) return;
+    await saveNow();
+    dropboxConnect(); // va a dropbox.com y vuelve a Peniwiser con ?code=…
+  });
+  on('forget', () => {
+    const msg = folder.dropbox ? '¿Desconectar Dropbox?\nLas notas siguen en este navegador y en tu Dropbox.' : `¿Dejar de guardar en «${folder.name}»?\nLas notas siguen en este navegador y en la carpeta.`;
+    if (ask(msg)) forgetFolder();
+  });
 }
