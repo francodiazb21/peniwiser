@@ -87,6 +87,7 @@
     smooth: 'mid',      // estabilizador del trazo
     ptrColor: '',       // color de las flechas de las notas ('' = gris según el tema)
     shapes: true,       // línea, rectángulo o círculo al mantener el lápiz quieto al final del trazo
+    uiLang: 'auto',     // idioma de la interfaz: 'auto' (el del sistema), 'es' o 'en'
     welcomed: false,    // ya se mostró la bienvenida
     sttAgreed: false,   // aceptó descargar el modelo de voz
     sttDevice: 'webgpu', // Whisper en la tarjeta gráfica ('webgpu', vuelve sola a la CPU si falla) o en la CPU ('wasm')
@@ -137,7 +138,8 @@
     try {
       const s = JSON.parse(localStorage.getItem(PREFS_KEY) || 'null');
       if (s) {
-        for (const k of ['tool', 'theme', 'bg', 'lastNoteId', 'voiceLang', 'mic', 'micClean', 'sttEngine', 'sttModel', 'penSide', 'smooth', 'ptrColor', 'shapes', 'welcomed', 'sttAgreed', 'sttDevice', 'lastBackup', 'backupSince', 'backupDays', 'backupSnooze']) if (s[k] != null) p[k] = s[k];
+        for (const k of ['tool', 'theme', 'bg', 'lastNoteId', 'voiceLang', 'mic', 'micClean', 'sttEngine', 'sttModel', 'penSide', 'smooth', 'ptrColor', 'shapes', 'uiLang', 'welcomed', 'sttAgreed', 'sttDevice', 'lastBackup', 'backupSince', 'backupDays', 'backupSnooze']) if (s[k] != null) p[k] = s[k];
+        if (s.uiLang == null) p.uiLang = 'es'; // quien ya usaba Peniwiser (en español) no cambia de idioma solo
         if (s.tools) for (const t of Object.keys(p.tools)) Object.assign(p.tools[t], s.tools[t] || {});
         // acciones nuevas conservan su atajo por defecto
         if (s.keys) for (const id of Object.keys(DEFAULT_KEYS)) if (Array.isArray(s.keys[id])) p.keys[id] = s.keys[id].filter((c) => typeof c === 'string');
@@ -149,6 +151,66 @@
   const prefs = loadPrefs();
   function savePrefs() {
     try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch { /* ignorar */ }
+  }
+
+  /* ============================ idioma de la interfaz ============================ */
+  /*
+   * El texto de la interfaz está en español dentro del código; js/i18n.js tiene las traducciones.
+   * Un observador traduce lo que aparece en pantalla (texto y title/placeholder/aria-label),
+   * y toast/confirm traducen sus mensajes. Lo escrito por el usuario no se toca nunca.
+   */
+  const UI_LANG = (() => {
+    const all = window.PENIWISER_I18N || {};
+    if (prefs.uiLang === 'es' || all[prefs.uiLang]) return prefs.uiLang;
+    const sys = (navigator.language || 'es').slice(0, 2).toLowerCase();
+    return sys === 'es' || !all[sys] ? (sys === 'es' ? 'es' : all.en ? 'en' : 'es') : sys;
+  })();
+  const I18N = UI_LANG !== 'es' && window.PENIWISER_I18N ? window.PENIWISER_I18N[UI_LANG] : null;
+  document.documentElement.lang = UI_LANG;
+  /** Traduce un texto de la interfaz (conserva los espacios de alrededor); si no hay traducción, lo deja igual. */
+  function tr(s) {
+    if (!I18N || typeof s !== 'string') return s;
+    const k = s.trim().replace(/\s+/g, ' '); // el HTML del código parte las frases en varias líneas
+    if (!k) return s;
+    let r = I18N.strings[k];
+    if (r === undefined) {
+      for (const [re, to] of I18N.patterns) {
+        const m = re.exec(k);
+        if (m) { r = typeof to === 'function' ? to(m, tr) : k.replace(re, to); break; }
+      }
+    }
+    if (r === undefined || r === k) return s;
+    return s.slice(0, s.length - s.trimStart().length) + r + s.slice(s.trimEnd().length);
+  }
+  const ask = (msg) => confirm(tr(msg));
+  // contenido del usuario: notas, nombres, lo dictado y los resultados de búsqueda
+  const NO_TR = '.tn-text, .dc-text, .note-item .name, #noteTitle, .lname, .is-name, .np-hit, [contenteditable="true"], textarea';
+  const TR_ATTRS = ['title', 'placeholder', 'aria-label'];
+  function trNode(n) {
+    if (n.nodeType === 3) {
+      const p = n.parentElement;
+      if (!p || p.closest(NO_TR) || p.closest('script, style')) return;
+      const v = n.nodeValue, r = tr(v);
+      if (r !== v) n.nodeValue = r;
+    } else if (n.nodeType === 1) {
+      for (const a of TR_ATTRS) {
+        const v = n.getAttribute(a);
+        if (v) { const r = tr(v); if (r !== v) n.setAttribute(a, r); }
+      }
+      if (n.closest(NO_TR)) return;
+      for (let c = n.firstChild; c; c = c.nextSibling) trNode(c);
+    }
+  }
+  if (I18N) {
+    new MutationObserver((list) => {
+      for (const m of list) {
+        if (m.type === 'childList') for (const n of m.addedNodes) trNode(n);
+        else if (m.type === 'characterData') trNode(m.target);
+        else if (m.type === 'attributes') { const v = m.target.getAttribute(m.attributeName); if (v) { const r = tr(v); if (r !== v) m.target.setAttribute(m.attributeName, r); } }
+      }
+    }).observe(document.documentElement, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: TR_ATTRS });
+    document.addEventListener('DOMContentLoaded', () => trNode(document.body));
+    if (document.body) trNode(document.body);
   }
 
   /* ============================ almacenamiento (IndexedDB) ============================ */
@@ -543,13 +605,13 @@
   let metaCache = [];
   const history = { undo: [], redo: [] };
 
-  const fmtName = new Intl.DateTimeFormat('es', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const fmtName = new Intl.DateTimeFormat(UI_LANG, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   function makeLayer(name) { return { id: uid(), name, visible: true, opacity: 1, strokes: [] }; }
   function createNote() {
     const now = Date.now();
-    const layer = makeLayer('Capa 1');
+    const layer = makeLayer(tr('Capa') + ' 1');
     return {
-      id: uid(), name: 'Nota ' + fmtName.format(now), created: now, updated: now,
+      id: uid(), name: tr('Nota') + ' ' + fmtName.format(now), created: now, updated: now,
       view: { x: innerWidth / 2, y: innerHeight / 2, scale: 1 },
       layers: [layer], texts: [], images: [], activeLayerId: layer.id, persisted: false, dirty: false, thumb: null,
     };
@@ -3552,8 +3614,9 @@
   }
   function nextLayerName() {
     let n = note.layers.length + 1;
-    for (const l of note.layers) { const m = /^Capa (\d+)$/.exec(l.name); if (m) n = Math.max(n, +m[1] + 1); }
-    return 'Capa ' + n;
+    const re = new RegExp('^' + tr('Capa') + ' (\\d+)$');
+    for (const l of note.layers) { const m = re.exec(l.name); if (m) n = Math.max(n, +m[1] + 1); }
+    return tr('Capa') + ' ' + n;
   }
   function addLayer() {
     const layer = makeLayer(nextLayerName());
@@ -3713,12 +3776,12 @@
   }
   function relTime(t) {
     const diff = (Date.now() - t) / 1000;
-    if (diff < 45) return 'ahora';
-    const rtf = new Intl.RelativeTimeFormat('es', { numeric: 'auto' });
+    if (diff < 45) return tr('ahora');
+    const rtf = new Intl.RelativeTimeFormat(UI_LANG, { numeric: 'auto' });
     if (diff < 3600) return rtf.format(-Math.round(diff / 60), 'minute');
     if (diff < 86400) return rtf.format(-Math.round(diff / 3600), 'hour');
     if (diff < 7 * 86400) return rtf.format(-Math.round(diff / 86400), 'day');
-    return new Date(t).toLocaleDateString('es', { day: 'numeric', month: 'short', year: 'numeric' });
+    return new Date(t).toLocaleDateString(UI_LANG, { day: 'numeric', month: 'short', year: 'numeric' });
   }
   /*
    * Búsqueda: por nombre y por el contenido de las notas de texto (también las transcritas).
@@ -3847,7 +3910,7 @@
   }
   async function removeNote(id) {
     const m = id === note.id ? note : metaCache.find((x) => x.id === id);
-    if (!m || !confirm(`¿Eliminar "${m.name}"?\nEsta acción no se puede deshacer.`)) return;
+    if (!m || !ask(`¿Eliminar "${m.name}"?\nEsta acción no se puede deshacer.`)) return;
     await saving;
     if (id === note.id) leaveNote();
     await Store.del(id);
@@ -4215,7 +4278,7 @@
         if (!data) continue;
         let id = meta.id, remap = new Map();
         // al duplicar una nota existente, sus audios e imágenes necesitan ids nuevos
-        if (existing.has(id)) { id = uid(); meta.name += ' (restaurada)'; remap = freshMediaIds(data); }
+        if (existing.has(id)) { id = uid(); meta.name += ' ' + tr('(restaurada)'); remap = freshMediaIds(data); }
         await Store.put({ ...meta, id }, { ...data, id });
         for (const a of media) {
           try { await Store.putAudio({ id: remap.get(a.id) || a.id, noteId: id, blob: await a.blob() }); }
@@ -4344,7 +4407,7 @@
       if (h.name.toLowerCase() !== 'peniwiser' && !(await tryFile(h, 'index.json'))) {
         let other = false;
         for await (const _ of h.keys()) { other = true; break; }
-        if (other && confirm(`«${h.name}» ya tiene otros archivos.\n¿Crear dentro una carpeta «Peniwiser» para las notas?`)) h = await h.getDirectoryHandle('Peniwiser', { create: true });
+        if (other && ask(`«${h.name}» ya tiene otros archivos.\n¿Crear dentro una carpeta «Peniwiser» para las notas?`)) h = await h.getDirectoryHandle('Peniwiser', { create: true });
       }
     } catch (e) { console.error(e); toast('No se pudo usar esa carpeta'); return; }
     await useFolder(h);
@@ -4460,7 +4523,7 @@
     const id = asCopy ? uid() : doc.meta.id;
     const meta = { ...doc.meta, id }, data = { ...doc.data, id };
     const remap = asCopy ? freshMediaIds(data) : new Map();
-    if (asCopy) meta.name += ' (conflicto)';
+    if (asCopy) meta.name += ' ' + tr('(conflicto)');
     const md = await tryDir(dir, 'media');
     if (md) {
       const files = new Map();
@@ -4494,7 +4557,7 @@
     const nid = uid(), d = { ...structuredClone(data), id: nid };
     const remap = freshMediaIds(d);
     for (const [oid, mid] of remap) { const rec = await Store.getAudio(oid); if (rec && rec.blob) await Store.putAudio({ id: mid, noteId: nid, blob: rec.blob }); }
-    await Store.put({ ...meta, id: nid, name: meta.name + ' (conflicto)' }, d, true);
+    await Store.put({ ...meta, id: nid, name: meta.name + ' ' + tr('(conflicto)') }, d, true);
     await writeNote(nid);
   }
   async function scanFolder() {
@@ -4610,7 +4673,7 @@
     const on = (a, fn) => { const b = btns.querySelector(`[data-a="${a}"]`); if (b) b.addEventListener('click', fn); };
     on('pick', chooseFolder);
     on('reconnect', reconnectFolder);
-    on('forget', () => { if (confirm(`¿Dejar de guardar en «${folder.name}»?\nLas notas siguen en este navegador y en la carpeta.`)) forgetFolder(); });
+    on('forget', () => { if (ask(`¿Dejar de guardar en «${folder.name}»?\nLas notas siguen en este navegador y en la carpeta.`)) forgetFolder(); });
   }
 
   /* ============================ tema ============================ */
@@ -4728,7 +4791,7 @@
   };
   const US_PUNCT = { Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']', Backslash: '\\', Semicolon: ';', Quote: "'", Comma: ',', Period: '.', Slash: '/', Backquote: '`', IntlBackslash: '<' };
   function keyName(code) {
-    if (KEY_NAMES[code]) return KEY_NAMES[code];
+    if (KEY_NAMES[code]) return tr(KEY_NAMES[code]);
     let m;
     if ((m = /^Numpad(\d)$/.exec(code))) return 'Num ' + m[1];
     if (/^F\d+$/.test(code)) return code;
@@ -5104,7 +5167,7 @@
       <div class="st-foot"><button class="btn ghost" data-a="reset">Restablecer atajos</button></div>`;
     body.scrollTop = top;
     body.querySelector('[data-a="reset"]').addEventListener('click', () => {
-      if (!confirm('¿Volver a los atajos de fábrica?')) return;
+      if (!ask('¿Volver a los atajos de fábrica?')) return;
       prefs.keys = structuredClone(DEFAULT_KEYS);
       keysChanged();
     });
@@ -5179,13 +5242,21 @@
           <label class="sw custom" title="Otro color"><input type="color"></label>
         </div>
       </div>
+      <div class="st-row">
+        <div class="st-txt"><div class="st-label">Idioma de la interfaz</div><div class="st-sub">Se aplica al volver a abrir la ventana.</div></div>
+        <div class="seg" data-pref="uiLang"><button data-v="auto">Automático</button><button data-v="es">Español</button><button data-v="en">English</button></div>
+      </div>
       <div class="st-note">Si el botón lateral abre el menú del clic derecho de Windows, desactívalo en
         Configuración de Windows → Bluetooth y dispositivos → Lápiz y Windows Ink. Los botones de la tablet se asignan en
         la pestaña <b>Atajos y botones</b>.</div>`;
     for (const seg of body.querySelectorAll('.seg[data-pref]')) {
       const k = seg.dataset.pref;
       const sync = () => { for (const b of seg.querySelectorAll('button')) b.classList.toggle('on', prefs[k] === b.dataset.v); };
-      for (const b of seg.querySelectorAll('button')) b.addEventListener('click', () => { prefs[k] = b.dataset.v; savePrefs(); sync(); });
+      for (const b of seg.querySelectorAll('button')) b.addEventListener('click', () => {
+        const changed = prefs[k] !== b.dataset.v;
+        prefs[k] = b.dataset.v; savePrefs(); sync();
+        if (k === 'uiLang' && changed) saveNow().then(() => location.reload()); // los textos se traducen al cargar
+      });
       sync();
     }
     body.querySelector('[data-switch="shapes"]').addEventListener('click', (e) => {
@@ -5408,7 +5479,7 @@
   /* ============================ aviso ============================ */
   let toastTimer = 0;
   function toast(msg) {
-    toastEl.textContent = msg;
+    toastEl.textContent = tr(msg);
     toastEl.classList.add('show');
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2400);
@@ -5450,7 +5521,7 @@
     }
     folderInit().catch(folderFail).finally(checkBackupReminder);
     setInterval(checkBackupReminder, 3600000);
-    if (window.peniwiserTest) window.peniwiserTest({ get note() { return note; }, get view() { return view; }, prefs, undo, redo, addLayer, saveNow, exportPNG, exportSVG, exportPDF, recognizeShape, composeNote, contentBounds, fitView, toggleRecording, toggleAudio, openSettings, Store, exportBackup, importBackup, useFolder, folderScan: () => folderScan(true), folderFlush, get folderState() { return folderState; }, get folderStatus() { return folderStatus; }, openNote, makeThumb, createTextNote, dropPlacing, insertImageFile, selectImage, get selectedImage() { return selectedImage; }, setLasso, get sel() { return sel; }, deleteSelection, duplicateSelection, copySelection, pasteStrokes, toggleMenu, openSearchHit, showWelcome, startDictation, get stt() { return stt; }, buildStroke, requestRender, zoomAt, renderStats, get rendered() { return rendered; } });
+    if (window.peniwiserTest) window.peniwiserTest({ get note() { return note; }, get view() { return view; }, prefs, undo, redo, addLayer, saveNow, exportPNG, exportSVG, exportPDF, recognizeShape, composeNote, contentBounds, fitView, toggleRecording, toggleAudio, openSettings, Store, exportBackup, importBackup, useFolder, folderScan: () => folderScan(true), folderFlush, get folderState() { return folderState; }, get folderStatus() { return folderStatus; }, openNote, makeThumb, createTextNote, dropPlacing, insertImageFile, selectImage, get selectedImage() { return selectedImage; }, setLasso, get sel() { return sel; }, deleteSelection, duplicateSelection, copySelection, pasteStrokes, toggleMenu, openSearchHit, tr, UI_LANG, showWelcome, startDictation, get stt() { return stt; }, buildStroke, requestRender, zoomAt, renderStats, get rendered() { return rendered; } });
   }
   init();
 })();

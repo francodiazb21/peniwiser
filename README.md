@@ -124,6 +124,7 @@ carpeta; con "Permitir en todas las visitas" no vuelve a preguntar.
 
 ## Archivos
 - `index.html`, `css/style.css`, `js/app.js` — la aplicación
+- `js/i18n.js` — traducciones de la interfaz (el español está en el código; aquí, el inglés)
 - `js/stt-worker.js`, `js/vendor/` — transcripción local (transformers.js 3.8.1 + ONNX Runtime)
 - `serve.js` — servidor estático local. Envía COOP/COEP para que la transcripción use varios
   núcleos; si al abrir Peniwiser hay una versión anterior del servidor en marcha, la sustituye.

@@ -82,7 +82,7 @@ IndexedDB sigue siendo la caché local: la app funciona sin conexión y sincroni
 - [x] Exportar a PDF y SVG, además de PNG. *(Menú ☰ → Exportar: PNG · SVG · PDF. El SVG es vectorial; el PDF lleva la imagen en alta resolución. Falta, si hace falta: PDF vectorial.)*
 - [x] Formas básicas (línea recta, rectángulo, círculo) manteniendo pulsado al final del trazo. *(También elipse; sin levantar el lápiz se ajusta. Se desactiva en Configuración → Lápiz y notas.)*
 - [x] Más idiomas en Whisper: hoy solo se distingue inglés/español (`WHISPER_LANG`); Whisper admite unos 100. *(38 opciones en 31 idiomas, incluidas las variantes de español e inglés. La versión de transformers.js incluida no detecta el idioma sola: hay que elegirlo.)*
-- [ ] Interfaz en inglés (separar los textos de la interfaz en un archivo de traducciones).
+- [x] Interfaz en inglés (separar los textos de la interfaz en un archivo de traducciones). *(`js/i18n.js`; Configuración → Lápiz y notas → Idioma de la interfaz. Quien ya usaba Peniwiser sigue en español.)*
 - [x] Bienvenida la primera vez: atajos básicos y aviso antes de descargar el modelo de voz (80/250 MB), con su progreso. *(También en ☰ → Ayuda y atajos. El aviso ofrece el modelo rápido o el servicio de Edge.)*
 
 ## 6. Calidad del código
