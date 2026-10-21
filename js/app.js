@@ -623,6 +623,9 @@
   let note = null;   // nota abierta
   let view = { x: 0, y: 0, scale: 1 };
   let metaCache = [];
+  // (al dividir en módulos, solo el dueño de una variable puede reasignarla)
+  function setCurrent(n) { note = n; view = n.view; }
+  function setMetaCache(list) { metaCache = list; }
   const history = { undo: [], redo: [] };
 
   const fmtName = new Intl.DateTimeFormat(UI_LANG, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
@@ -799,6 +802,9 @@
   const renderStats = { full: 0, shift: 0, zoom: 0, why: {} }; // para las pruebas de fluidez
   function schedule() { if (!raf) raf = requestAnimationFrame(flush); }
   function requestRender() { needAll = true; contentDirty = true; liveCacheValid = false; schedule(); }
+  /** Pinta ya todo con la vista actual (antes de empezar un trazo). */
+  function renderNow() { contentDirty = true; needAll = true; flush(); }
+  function invalidateLive() { liveCacheValid = false; }
   /** Solo cambió la vista (mover / zoom). */
   function requestView() { needAll = true; schedule(); }
   function requestLayer(l) { dirtyLayers.add(l); schedule(); }
@@ -1196,6 +1202,9 @@
   let panKey = false;        // atajo "mover la pizarra" mantenido (Espacio por defecto)
   let swallowDown = false;   // el clic que cierra un menú no dibuja
   const touches = new Map();
+  function setLive(v) { live = v; }
+  function setPanKey(v) { panKey = v; }
+  function swallowNextDown() { swallowDown = true; }
 
   // cuánto sigue el trazo al lápiz en cada punto [lápiz, pincel]: menos = más suavizado
   const SMOOTH = { low: [0.82, 0.72], mid: [0.62, 0.5], high: [0.4, 0.32] };
@@ -1301,7 +1310,7 @@
   /* ---- dibujo ---- */
   function startStroke(e, toolName) {
     // los lienzos deben estar pintados exactamente con la vista actual antes de dibujar
-    if (!renderedIsView()) { contentDirty = true; needAll = true; flush(); }
+    if (!renderedIsView()) renderNow();
     const layer = activeLayer();
     if (!layer.visible) { layer.visible = true; syncLayerCanvases(); renderLayersPanel(); requestRender(); }
     const t = prefs.tools[toolName];
@@ -1318,7 +1327,7 @@
     };
     shapeStop();
     live = { kind: 'draw', id: e.pointerId, layer, stroke, sm: null, b: newBuilder(), tail: null };
-    liveCacheValid = false;
+    invalidateLive();
     addPoint(e);
     advanceLive();
   }
@@ -1427,7 +1436,7 @@
     const b = newBuilder();
     for (let i = 0; i < n; i++) builderPush(st, b, pts[i * 3], pts[i * 3 + 1], pts[i * 3 + 2], true);
     live.b = b; live.tail = null;
-    liveCacheValid = false;
+    invalidateLive();
     advanceLive();
   }
   function snapShape() {
@@ -1463,7 +1472,7 @@
       if (lx !== live.lastRaw.x || ly !== live.lastRaw.y) pts.push(live.lastRaw.x, live.lastRaw.y, pts[pts.length - 1]);
     }
     live = null;
-    liveCacheValid = false;
+    invalidateLive();
     if (!pts.length) return;
     buildStroke(stroke, true);
     const index = layer.strokes.length;
@@ -1562,7 +1571,7 @@
       case 'delText': {
         const insert = (a.type === 'addText') === forward;
         if (insert) note.texts.splice(Math.min(a.index, note.texts.length), 0, a.t);
-        else { removeFrom(note.texts, a.t); if (selectedText === a.t) selectedText = null; }
+        else { removeFrom(note.texts, a.t); if (selectedText === a.t) setSelectedText(null); }
         break;
       }
       case 'moveText': {
@@ -1702,7 +1711,7 @@
   }
   function lassoDown(e) {
     clearSelection();
-    live = { kind: 'lasso', id: e.pointerId, pts: [e.clientX, e.clientY] };
+    setLive({ kind: 'lasso', id: e.pointerId, pts: [e.clientX, e.clientY] });
     lassoSelEl.innerHTML = '<svg class="ls-path"><path/></svg>';
     lassoSelEl.hidden = false;
   }
@@ -1716,7 +1725,7 @@
   }
   function lassoUp() {
     const P = live.pts;
-    live = null;
+    setLive(null);
     lassoSelEl.hidden = true; lassoSelEl.innerHTML = '';
     if (P.length < 8) return; // un toque, no un lazo
     // polígono en mundo y su caja
@@ -2045,6 +2054,9 @@
   }
 
   /* ============================ notas de texto ============================ */
+  function setSelectedText(t) { selectedText = t; }
+  /** Al cambiar de nota: ninguna nota de texto seleccionada, colocándose, arrastrándose… */
+  function resetTextState() { selectedText = null; placing = null; textDrag = null; aiming = null; resizeDrag = null; tipDrag = null; }
   /*
    * Cada nota de texto vive en el mundo: x, y (esquina superior izquierda), fs
    * (tamaño de letra) y mw (ancho máximo) en unidades de mundo, así escala con el
@@ -2591,6 +2603,7 @@
    */
   const imgSelEl = $('#imgSel');
   let selectedImage = null, imgDrag = null;
+  function resetImgDrag() { imgDrag = null; }
   const IMG_MAX = 4096; // lado máximo guardado: suficiente como referencia y no satura la memoria
   const imgState = (im) => ({ x: im.x, y: im.y, w: im.w, h: im.h, opacity: im.opacity, visible: im.visible });
   function commitImgState(im, before) {
@@ -2642,7 +2655,7 @@
     selectedImage = im;
     if (!im) { imgSelEl.hidden = true; imgSelEl.innerHTML = ''; renderLayersPanel(); return; }
     if (placing) dropPlacing();
-    selectedText = null; renderTexts();
+    setSelectedText(null); renderTexts();
     imgSelEl.innerHTML = `
       <div class="is-box">${CORNERS.map((c) => `<i class="tn-rz" data-c="${c}" title="Arrastra para cambiar el tamaño"></i>`).join('')}</div>
       <div class="is-bar panel">
@@ -3527,7 +3540,7 @@
       if (!t) return;
       if (e.target.closest('.teye')) {
         t.visible = !t.visible;
-        if (!t.visible && selectedText === t) selectedText = null;
+        if (!t.visible && selectedText === t) setSelectedText(null);
         renderTexts(); renderLayersPanel(); scheduleSave(true);
       } else if (e.target.closest('.tdel')) deleteText(t);
       else goToText(t);
@@ -3804,7 +3817,7 @@
       closeFlyout();
       if (note && note.thumbStale) saveNow();
       renderNotesList();
-      try { metaCache = await Store.allMeta(); } catch { /* usar caché */ }
+      try { setMetaCache(await Store.allMeta()); } catch { /* usar caché */ }
       if (menuOpen) renderNotesList();
     } else {
       const s = menuEl.querySelector('.np-search input');
@@ -3894,16 +3907,15 @@
     if (document.activeElement && document.activeElement.isContentEditable) document.activeElement.blur();
   }
   function setNote(n) {
-    note = n;
-    view = n.view;
-    live = null;
+    setCurrent(n);
+    setLive(null);
     history.undo.length = 0; history.redo.length = 0;
     for (const c of layerCanvases.values()) c.remove();
     layerCanvases.clear();
     for (const el of textEls.values()) el.remove();
     textEls.clear();
-    selectedText = null; placing = null; textDrag = null; aiming = null; resizeDrag = null; tipDrag = null;
-    imgDrag = null; selectImage(null);
+    resetTextState();
+    resetImgDrag(); selectImage(null);
     clearSelection();
     releaseImages(n);
     syncLayerCanvases();
@@ -3953,7 +3965,7 @@
     if (id === note.id) leaveNote();
     await Store.del(id);
     await Store.delAudioOfNote(id).catch(() => {});
-    metaCache = metaCache.filter((x) => x.id !== id);
+    setMetaCache(metaCache.filter((x) => x.id !== id));
     if (id === note.id) {
       note.dirty = false; note.viewDirty = false; note.persisted = false;
       const next = metaCache.slice().sort((a, b) => b.updated - a.updated)[0];
@@ -4325,7 +4337,7 @@
         count++;
       } catch (err) { console.warn('nota no restaurada', err); failed++; }
     }
-    metaCache = await Store.allMeta();
+    setMetaCache(await Store.allMeta());
     renderNotesList();
     toast(failed ? `${count} notas restauradas (${failed} elementos dañados)` : `${count} notas restauradas`);
   }
@@ -4677,7 +4689,7 @@
       }
       saveFolderState();
       scheduleIndex();
-      if (changed) { metaCache = await Store.allMeta(); renderNotesList(); }
+      if (changed) { setMetaCache(await Store.allMeta()); renderNotesList(); }
       if (conflicts) toast(conflicts === 1 ? 'Una nota se editó en dos equipos: la otra versión está como "(conflicto)"' : `${conflicts} notas en conflicto: busca "(conflicto)" en la lista`);
       if (failed) setFolderStatus('error', `${failed === 1 ? 'Una nota' : failed + ' notas'} de «${folder.name}» no se ${failed === 1 ? 'pudo' : 'pudieron'} leer. ¿Sin conexión?`);
       else setFolderStatus(folderTimers.size ? 'pending' : 'ok');
@@ -4767,8 +4779,8 @@
     },
     {
       id: 'hold.pan', group: 'Vista', label: 'Mover la pizarra mientras se mantiene', hold: true,
-      down: () => { panKey = true; board.classList.add('pan-ready'); cursorEl.hidden = true; },
-      up: () => { panKey = false; board.classList.remove('pan-ready'); },
+      down: () => { setPanKey(true); board.classList.add('pan-ready'); cursorEl.hidden = true; },
+      up: () => { setPanKey(false); board.classList.remove('pan-ready'); },
     },
     { id: 'view.zoomIn', group: 'Vista', label: 'Acercar', repeat: true, run: () => zoomAt(...center(), 1.25) },
     { id: 'view.zoomOut', group: 'Vista', label: 'Alejar', repeat: true, run: () => zoomAt(...center(), 0.8) },
@@ -5394,7 +5406,7 @@
     }
     if (selectedText) {
       const el = textEls.get(selectedText.id);
-      if (!el || !el.contains(t)) { selectedText = null; renderTexts(); }
+      if (!el || !el.contains(t)) { setSelectedText(null); renderTexts(); }
     }
     let closed = false;
     // tocar fuera de la imagen seleccionada la suelta (sin dibujar con ese toque)
@@ -5403,7 +5415,7 @@
     if (menuOpen && !menuEl.contains(t) && !menuBtn.contains(t)) { toggleMenu(false); closed = true; }
     if (layersOpen && e.pointerType === 'touch' && !layersEl.contains(t)) setLayersOpen(false);
     if (titleEl.isContentEditable && t !== titleEl) titleEl.blur();
-    if (closed && board.contains(t)) swallowDown = true;
+    if (closed && board.contains(t)) swallowNextDown();
   }, true);
 
   /* ============================ rueda de zoom ============================ */
@@ -5542,7 +5554,7 @@
     buildMenu();
     buildZoomBox();
     await Store.open();
-    try { metaCache = await Store.allMeta(); } catch { metaCache = []; }
+    try { setMetaCache(await Store.allMeta()); } catch { setMetaCache([]); }
     const byRecent = metaCache.slice().sort((a, b) => b.updated - a.updated);
     const target = metaCache.find((m) => m.id === prefs.lastNoteId) || byRecent[0];
     if (!(target && await openNote(target.id))) setNote(createNote());
