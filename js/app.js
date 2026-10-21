@@ -83,6 +83,7 @@
     penSide: 'pan',     // botón lateral del lápiz: 'pan' (mover) o 'eraser'
     smooth: 'mid',      // estabilizador del trazo
     ptrColor: '',       // color de las flechas de las notas ('' = gris según el tema)
+    sttDevice: 'webgpu', // Whisper en la tarjeta gráfica ('webgpu', vuelve sola a la CPU si falla) o en la CPU ('wasm')
     lastBackup: null,   // fecha de la última copia de seguridad
     backupSince: null,  // primer arranque, para el recordatorio si aún no hay ninguna copia
     backupDays: 7,      // recordar hacer copia cada N días (0 = nunca)
@@ -127,7 +128,7 @@
     try {
       const s = JSON.parse(localStorage.getItem(PREFS_KEY) || 'null');
       if (s) {
-        for (const k of ['tool', 'theme', 'bg', 'lastNoteId', 'voiceLang', 'mic', 'micClean', 'sttEngine', 'sttModel', 'penSide', 'smooth', 'ptrColor', 'lastBackup', 'backupSince', 'backupDays', 'backupSnooze']) if (s[k] != null) p[k] = s[k];
+        for (const k of ['tool', 'theme', 'bg', 'lastNoteId', 'voiceLang', 'mic', 'micClean', 'sttEngine', 'sttModel', 'penSide', 'smooth', 'ptrColor', 'sttDevice', 'lastBackup', 'backupSince', 'backupDays', 'backupSnooze']) if (s[k] != null) p[k] = s[k];
         if (s.tools) for (const t of Object.keys(p.tools)) Object.assign(p.tools[t], s.tools[t] || {});
         // acciones nuevas conservan su atajo por defecto
         if (s.keys) for (const id of Object.keys(DEFAULT_KEYS)) if (Array.isArray(s.keys[id])) p.keys[id] = s.keys[id].filter((c) => typeof c === 'string');
@@ -142,7 +143,21 @@
   }
 
   /* ============================ almacenamiento (IndexedDB) ============================ */
+  /*
+   * Los trazos se guardan en bloques de CHUNK trazos (almacén 'chunks', clave "<nota>/<capa>/<n>").
+   * Como un trazo no cambia después de terminarlo, la firma de un bloque (los ids de sus trazos)
+   * basta para saber si hay que reescribirlo: al dibujar solo se guarda el último bloque de la capa.
+   * El registro 'data' lleva el resto (vista, textos, imágenes) y la cabecera de cada capa.
+   * Store.getData() devuelve siempre la nota entera, como antes.
+   */
+  const CHUNK = 256;
+  function chunkSig(strokes, i, end) {
+    let h = end - i;
+    for (let j = i; j < end; j++) { const id = strokes[j].id; for (let k = 0; k < id.length; k++) h = (h * 31 + id.charCodeAt(k)) | 0; }
+    return h;
+  }
   const Store = {
+    sigs: new Map(), // nota → Map(bloque → firma) de lo que hay guardado
     db: null,
     mem: { meta: new Map(), data: new Map(), audio: new Map(), kv: new Map() },
     changed: () => {}, // avisos para la carpeta sincronizada (put/del sin `quiet`)
@@ -150,7 +165,7 @@
     async open() {
       try {
         this.db = await new Promise((res, rej) => {
-          const r = indexedDB.open('peniwiser', 3);
+          const r = indexedDB.open('peniwiser', 4);
           r.onupgradeneeded = () => {
             const db = r.result;
             if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta', { keyPath: 'id' });
@@ -159,6 +174,8 @@
             if (!db.objectStoreNames.contains('audio')) db.createObjectStore('audio', { keyPath: 'id' }).createIndex('noteId', 'noteId');
             // ajustes que no caben en localStorage (p. ej. el handle de la carpeta de notas)
             if (!db.objectStoreNames.contains('kv')) db.createObjectStore('kv', { keyPath: 'k' });
+            // bloques de trazos: { k: "<nota>/<capa>/<n>", noteId, strokes }
+            if (!db.objectStoreNames.contains('chunks')) db.createObjectStore('chunks', { keyPath: 'k' }).createIndex('noteId', 'noteId');
           };
           r.onsuccess = () => res(r.result);
           r.onerror = () => rej(r.error);
@@ -180,16 +197,56 @@
     },
     allMeta() { return this.read('meta', (s) => (s instanceof Map ? [...s.values()] : s.getAll())); },
     getMeta(id) { return this.read('meta', (s) => (s instanceof Map ? s.get(id) : s.get(id))); },
-    getData(id) { return this.read('data', (s) => (s instanceof Map ? s.get(id) : s.get(id))); },
+    async getData(id) {
+      if (!this.db) return this.mem.data.get(id);
+      let rec, chunks;
+      await new Promise((res, rej) => {
+        const tx = this.db.transaction(['data', 'chunks'], 'readonly');
+        const r = tx.objectStore('data').get(id);
+        const c = tx.objectStore('chunks').index('noteId').getAll(id);
+        tx.oncomplete = () => { rec = r.result; chunks = c.result; res(); };
+        tx.onerror = tx.onabort = () => rej(tx.error);
+      });
+      if (!rec || !rec.split) { this.sigs.delete(id); return rec; } // formato anterior: capas dentro de 'data'
+      const byKey = new Map(chunks.map((c) => [c.k, c.strokes]));
+      const sigs = new Map();
+      const layers = rec.layers.map(({ chunks: n, ...head }) => {
+        const strokes = [];
+        for (let c = 0; c < n; c++) {
+          const k = `${id}/${head.id}/${c}`, part = byKey.get(k);
+          if (!part) continue;
+          sigs.set(k, chunkSig(part, 0, part.length));
+          for (const st of part) strokes.push(st);
+        }
+        return { ...head, strokes };
+      });
+      this.sigs.set(id, sigs);
+      const { split, ...rest } = rec;
+      return { ...rest, layers };
+    },
     async put(meta, data, quiet) {
       if (!this.db) { this.mem.meta.set(meta.id, meta); this.mem.data.set(data.id, data); }
       else {
+        const id = meta.id, old = this.sigs.get(id) || new Map(), next = new Map(), writes = [];
+        const heads = (data.layers || []).map(({ strokes = [], ...head }) => {
+          for (let c = 0, i = 0; i < strokes.length; c++, i += CHUNK) {
+            const k = `${id}/${head.id}/${c}`, end = Math.min(strokes.length, i + CHUNK), sig = chunkSig(strokes, i, end);
+            next.set(k, sig);
+            if (old.get(k) !== sig) writes.push({ k, noteId: id, strokes: strokes.slice(i, end) });
+          }
+          return { ...head, chunks: Math.ceil(strokes.length / CHUNK) };
+        });
         await new Promise((res, rej) => {
-          const tx = this.db.transaction(['meta', 'data'], 'readwrite');
+          const tx = this.db.transaction(['meta', 'data', 'chunks'], 'readwrite');
+          const cs = tx.objectStore('chunks');
           tx.objectStore('meta').put(meta);
-          tx.objectStore('data').put(data);
-          tx.oncomplete = () => res();
-          tx.onerror = tx.onabort = () => rej(tx.error);
+          tx.objectStore('data').put({ ...data, layers: heads, split: 1 });
+          for (const w of writes) cs.put(w);
+          // bloques que ya no existen (capas borradas o capas que se han quedado más cortas)
+          const r = cs.index('noteId').getAllKeys(id);
+          r.onsuccess = () => { for (const k of r.result) if (!next.has(k)) cs.delete(k); };
+          tx.oncomplete = () => { this.sigs.set(id, next); res(); };
+          tx.onerror = tx.onabort = () => { this.sigs.delete(id); rej(tx.error); };
         });
       }
       if (!quiet) this.changed(meta.id);
@@ -198,9 +255,12 @@
       if (!this.db) { this.mem.meta.delete(id); this.mem.data.delete(id); }
       else {
         await new Promise((res, rej) => {
-          const tx = this.db.transaction(['meta', 'data'], 'readwrite');
+          const tx = this.db.transaction(['meta', 'data', 'chunks'], 'readwrite');
           tx.objectStore('meta').delete(id);
           tx.objectStore('data').delete(id);
+          const cs = tx.objectStore('chunks'), r = cs.index('noteId').getAllKeys(id);
+          r.onsuccess = () => { for (const k of r.result) cs.delete(k); };
+          this.sigs.delete(id);
           tx.oncomplete = () => res();
           tx.onerror = tx.onabort = () => rej(tx.error);
         });
@@ -530,14 +590,16 @@
     if (content) { note.dirty = true; note.updated = Date.now(); }
     note.viewDirty = true;
     clearTimeout(saveTimer);
-    saveTimer = setTimeout(saveNow, content ? 900 : 1500);
+    saveTimer = setTimeout(() => saveNow(false), content ? 900 : 1500);
   }
-  function saveNow() {
+  /** `thumb`: rehacer también la miniatura (cuesta tanto como pintar la nota entera). */
+  function saveNow(thumb = true) {
     clearTimeout(saveTimer);
     const n = note;
-    if (!n || (!n.dirty && !n.viewDirty)) return saving;
+    if (!n || (!n.dirty && !n.viewDirty && !(thumb && n.thumbStale))) return saving;
     if (!n.persisted && noteIsEmpty(n)) return saving; // no guardar notas vacías nunca usadas
-    if (n.dirty || !n.thumb) n.thumb = makeThumb(n);
+    if (n.dirty) n.thumbStale = true;
+    if (!n.thumb || (thumb && n.thumbStale)) { n.thumb = makeThumb(n); n.thumbStale = false; }
     n.dirty = false; n.viewDirty = false;
     const meta = { id: n.id, name: n.name, created: n.created, updated: n.updated, thumb: n.thumb };
     const data = noteData(n);
@@ -923,7 +985,10 @@
     if (c) return c.loading || Promise.resolve();
     const loading = Store.getAudio(id).then(async (rec) => {
       if (!rec || !rec.blob) throw new Error('sin archivo');
-      imgCache.set(id, { bmp: await decodeImage(rec.blob) });
+      const bmp = await decodeImage(rec.blob);
+      // si mientras tanto se cambió de nota, no guardarla en memoria
+      if (!note || !note.images.some((im) => im.id === id)) { bmp.close(); imgCache.delete(id); return; }
+      imgCache.set(id, { bmp });
       if (note && note.images.some((im) => im.id === id)) note.thumb = null; // rehacer la miniatura con la imagen
       requestRender();
       if (layersOpen) renderLayersPanel();
@@ -932,6 +997,15 @@
     return loading;
   }
   const loadAllImages = (n) => Promise.all(n.images.map((im) => loadImage(im.id)));
+  /** Libera los mapas de bits de las imágenes que la nota `n` no usa (las de notas cerradas). */
+  function releaseImages(n) {
+    const keep = new Set(n.images.map((im) => im.id));
+    for (const [id, c] of imgCache) {
+      if (keep.has(id) || c.loading) continue;
+      if (c.bmp) c.bmp.close();
+      imgCache.delete(id);
+    }
+  }
 
   function fitView(b, W, H, margin) {
     const bw = Math.max(b[2] - b[0], 1e-300), bh = Math.max(b[3] - b[1], 1e-300);
@@ -2317,7 +2391,10 @@
   /* ---- Whisper en un worker ---- */
   let sttWorker = null, sttSeq = 0;
   const sttPending = new Map();
-  const stt = { ready: null, progress: null, failed: null }; // modelo listo, descarga en curso, último error
+  const stt = { ready: null, progress: null, failed: null, gpuFailed: null, last: null }; // modelo listo, descarga en curso, último error
+  // WebGPU solo si el navegador lo tiene y no ha fallado ya en esta sesión
+  const sttDevice = () => (prefs.sttDevice === 'webgpu' && navigator.gpu && !stt.gpuFailed ? 'webgpu' : 'wasm');
+  const sttKey = () => prefs.sttModel + '/' + sttDevice();
   const WHISPER_LANG = (code) => (/^en/i.test(code) ? 'english' : 'spanish');
   const STT_MODELS = { base: { label: 'Rápido', size: 80 }, small: { label: 'Preciso', size: 250 } };
   function sttGetWorker() {
@@ -2326,13 +2403,14 @@
     sttWorker.onmessage = (e) => {
       const m = e.data;
       if (m.type === 'progress') stt.progress = m;
-      else if (m.type === 'ready') { stt.ready = m.model; stt.progress = null; stt.failed = null; }
+      else if (m.type === 'ready') { stt.ready = m.model + '/' + m.device; stt.progress = null; stt.failed = null; }
+      else if (m.type === 'fallback') { stt.gpuFailed = m.message; stt.progress = null; }
       else if (m.type === 'error') {
         stt.progress = null;
         if (!m.id) stt.failed = m.message;
       }
       const p = m.id && sttPending.get(m.id);
-      if (p) { sttPending.delete(m.id); m.type === 'result' ? p.res(m.text) : p.rej(new Error(m.message)); }
+      if (p) { sttPending.delete(m.id); m.type === 'result' ? p.res(m.text, m) : p.rej(new Error(m.message)); }
       if (dict && dict.engine === 'local') renderDictation();
       if (settingsOpen && settingsTab === 'mic') renderSttStatus();
     };
@@ -2349,23 +2427,25 @@
     return sttWorker;
   }
   function sttWarm() {
-    if (stt.ready === prefs.sttModel) return;
+    if (stt.ready === sttKey()) return;
     stt.failed = null;
-    sttGetWorker().postMessage({ type: 'load', model: prefs.sttModel });
+    sttGetWorker().postMessage({ type: 'load', model: prefs.sttModel, device: sttDevice() });
   }
   function sttTranscribe(audio, lang) {
     return new Promise((res, rej) => {
       const id = ++sttSeq;
-      sttPending.set(id, { res, rej });
-      sttGetWorker().postMessage({ type: 'transcribe', id, model: prefs.sttModel, audio, lang: WHISPER_LANG(lang) }, [audio.buffer]);
+      const secs = audio.length / 16000;
+      sttPending.set(id, { res: (text, m) => { stt.last = { secs, ms: m.ms, device: m.device }; res(text); }, rej });
+      sttGetWorker().postMessage({ type: 'transcribe', id, model: prefs.sttModel, device: sttDevice(), audio, lang: WHISPER_LANG(lang) }, [audio.buffer]);
     });
   }
   /** ¿Está el modelo en la caché del navegador? (transformers.js usa "transformers-cache") */
-  async function sttCached(model) {
-    if (stt.ready === model) return true;
+  async function sttCached(model, device = sttDevice()) {
+    if (stt.ready === model + '/' + device) return true;
     try {
       const c = await caches.open('transformers-cache');
-      return (await c.keys()).some((r) => r.url.includes('whisper-' + model) && r.url.includes('decoder_model_merged'));
+      const dec = device === 'webgpu' ? 'decoder_model_merged_q4' : 'decoder_model_merged_quantized';
+      return (await c.keys()).some((r) => r.url.includes('whisper-' + model) && r.url.includes(dec));
     } catch { return false; }
   }
   const pct = (p) => (p && p.total ? Math.floor((p.loaded / p.total) * 100) : 0);
@@ -2510,10 +2590,10 @@
     const ok = q('[data-a="ok"]');
     ok.disabled = d.stopping;
     let sub;
-    if (stt.progress && stt.ready !== prefs.sttModel) {
+    if (stt.progress && stt.ready !== sttKey()) {
       sub = `Descargando el modelo de voz (solo la primera vez)… ${pct(stt.progress)} % de ${Math.round(stt.progress.total / 1e6)} MB`;
     } else if (transcribing) {
-      sub = stt.ready === prefs.sttModel ? 'Transcribiendo en este equipo…' : 'Preparando el modelo de voz…';
+      sub = stt.ready === sttKey() ? 'Transcribiendo en este equipo…' : 'Preparando el modelo de voz…';
     } else {
       sub = 'Habla con calma; al pulsar <b>Listo</b> se convierte en texto. Di «punto y aparte» para saltar de línea.';
     }
@@ -2607,7 +2687,7 @@
     hudEl.classList.toggle('busy', !!transcribing);
     let time = '', txt;
     if (transcribing) {
-      txt = stt.progress && stt.ready !== prefs.sttModel ? `Descargando el modelo de voz… ${pct(stt.progress)} %` : 'Convirtiendo a texto…';
+      txt = stt.progress && stt.ready !== sttKey() ? `Descargando el modelo de voz… ${pct(stt.progress)} %` : 'Convirtiendo a texto…';
     } else if (!cur.t0) txt = 'Abriendo el micrófono…';
     else if (cur.stopping) txt = 'Guardando…';
     else {
@@ -3195,6 +3275,7 @@
     menuBtn.classList.toggle('open', open);
     if (open) {
       closeFlyout();
+      if (note && note.thumbStale) saveNow();
       renderNotesList();
       try { metaCache = await Store.allMeta(); } catch { /* usar caché */ }
       if (menuOpen) renderNotesList();
@@ -3252,6 +3333,7 @@
     textEls.clear();
     selectedText = null; placing = null; textDrag = null; aiming = null; resizeDrag = null; tipDrag = null;
     imgDrag = null; selectImage(null);
+    releaseImages(n);
     syncLayerCanvases();
     renderLayersPanel();
     updateUndoButtons();
@@ -3822,7 +3904,7 @@
     const slow = setTimeout(() => toast('Leyendo las notas de la carpeta…'), 1500);
     let changed = false, conflicts = 0, failed = 0;
     try {
-      await saveNow();
+      await saveNow(false);
       const dirs = new Map(), tomb = new Set();
       for await (const [name, h] of folder.entries()) {
         if (h.kind !== 'directory') continue;
@@ -4208,6 +4290,10 @@
           <div class="seg" data-pref="sttModel">${Object.entries(STT_MODELS).map(([k, m]) => `<button data-v="${k}">${m.label} · ${m.size} MB</button>`).join('')}</div>
         </div>
         <div class="st-line"><div class="st-meter st-dl"><i></i></div><button class="btn ghost st-btn" data-a="dl">Descargar ahora</button></div>
+      </div>
+      <div class="st-row st-device"${navigator.gpu ? '' : ' hidden'}>
+        <div class="st-txt"><div class="st-label">Procesar la voz con</div><div class="st-sub st-device-sub"></div></div>
+        <div class="seg" data-pref="sttDevice"><button data-v="wasm">Procesador</button><button data-v="webgpu">Tarjeta gráfica</button></div>
       </div>`;
     for (const seg of body.querySelectorAll('.seg[data-pref]')) {
       for (const b of seg.querySelectorAll('button')) b.addEventListener('click', () => {
@@ -4249,10 +4335,16 @@
     const sub = body.querySelector('.st-model-sub');
     const bar = body.querySelector('.st-dl i');
     const btn = body.querySelector('[data-a="dl"]');
-    const model = prefs.sttModel;
-    const loading = stt.progress && stt.ready !== model;
+    const devSub = body.querySelector('.st-device-sub');
+    body.querySelector('.st-device').hidden = !local || !navigator.gpu;
+    const last = stt.last ? ` Última: ${stt.last.secs.toFixed(1).replace('.', ',')} s de voz en ${(stt.last.ms / 1000).toFixed(1).replace('.', ',')} s (${stt.last.device === 'webgpu' ? 'tarjeta gráfica' : 'procesador'}).` : '';
+    devSub.textContent = (stt.gpuFailed ? 'La tarjeta gráfica no funcionó con Whisper; se usa el procesador.'
+      : prefs.sttDevice === 'webgpu' ? 'WebGPU: suele ser más rápido; descarga otra versión del modelo.'
+      : 'Funciona en cualquier equipo.') + last;
+    const model = prefs.sttModel, key = sttKey();
+    const loading = stt.progress && stt.ready !== key;
     const cached = !loading && await sttCached(model);
-    if (model !== prefs.sttModel) return; // cambió mientras se consultaba la caché
+    if (key !== sttKey()) return; // cambió mientras se consultaba la caché
     bar.parentElement.hidden = !loading;
     bar.style.width = pct(stt.progress) + '%';
     btn.hidden = cached || loading;
