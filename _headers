@@ -1,0 +1,13 @@
+# Cabeceras para el alojamiento (Cloudflare Pages y Netlify leen este archivo).
+# Son las mismas que pone serve.js en local: sin el aislamiento entre orígenes,
+# la transcripción con Whisper funciona en un solo núcleo (mucho más lenta).
+/*
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Embedder-Policy: require-corp
+  X-Content-Type-Options: nosniff
+
+# el service worker y la página siempre frescos (los demás archivos los revalida el service worker)
+/sw.js
+  Cache-Control: no-cache
+/index.html
+  Cache-Control: no-cache

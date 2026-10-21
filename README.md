@@ -166,6 +166,8 @@ conexión o con error. (El botón aparece cuando la app está registrada en Drop
 - `js/license.js` — clave de Peniwiser Pro; `tools/keygen.js` las genera (solo en tu equipo)
 - `js/dropbox.js` — conexión con Dropbox (OAuth PKCE) con la misma forma que una carpeta
 - `tests/` — pruebas automáticas con Edge headless (ver abajo)
+- `sw.js` — service worker: abre sin conexión y permite instalarla como app
+- `_headers`, `tools/dist.js` — para publicar: `node tools/dist.js` deja en `dist/` solo lo que se sube
 
 ## Pruebas
 `node tests/run.js` abre Edge sin ventana (puerto 5390, perfil nuevo: no toca tus notas) y

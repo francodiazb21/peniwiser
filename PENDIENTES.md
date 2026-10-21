@@ -168,11 +168,11 @@ Excalidraw, que son gratis). Se cobra lo que las gratuitas no tienen: transcribi
 - [ ] Más adelante: proponer a Huion o XP-Pen incluir Peniwiser con sus tabletas.
 
 ## 9. Publicación (al final)
-- [ ] Licencia: propietaria (si se vende, no MIT) y avisos de terceros: transformers.js (Apache 2.0), ONNX Runtime (MIT), modelos de Whisper (MIT).
+- [x] Licencia: propietaria (si se vende, no MIT) y avisos de terceros: transformers.js (Apache 2.0), ONNX Runtime (MIT), modelos de Whisper (MIT). *(`LICENSE` y `THIRD-PARTY-NOTICES.md`. Revisa el titular: puse tu usuario de git, francodiazb21.)*
 - [ ] Mantener privado el repositorio de GitHub si el código no va a ser abierto.
 - [ ] Comprobar que el nombre "Peniwiser" está libre. *(Búsqueda web del 21-oct-2026: ningún producto, empresa ni dominio aparente con ese nombre. Falta mirar marcas registradas en [TMview](https://www.tmdn.org/tmview/) (UE/España) y [USPTO](https://tmsearch.uspto.gov/), y si `peniwiser.com` está libre.)*
-- [ ] *Service worker* para que funcione sin conexión y se pueda instalar como PWA.
-- [ ] Alojamiento estático (Cloudflare Pages o Netlify) con las cabeceras COOP/COEP que hoy pone `serve.js`. GitHub Pages no permite cabeceras propias: ahí haría falta `coi-serviceworker`.
+- [x] *Service worker* para que funcione sin conexión y se pueda instalar como PWA. *(`sw.js`: primero la red, la caché sin conexión; `tests/sinconexion.test.js`.)*
+- [ ] Alojamiento estático (Cloudflare Pages o Netlify) con las cabeceras COOP/COEP que hoy pone `serve.js`. GitHub Pages no permite cabeceras propias: ahí haría falta `coi-serviceworker`. *(Preparado: `_headers` con COOP/COEP y `node tools/dist.js`, que deja en `dist/` solo lo público. Falta subirlo: es tuyo. El archivo más grande, el motor de voz, mide 21,6 MB: entra en el límite de 25 MB de Cloudflare Pages.)*
 - [ ] Añadir la URI de redirección del dominio publicado en la app de Dropbox y pedir el paso a *producción* (más de 500 usuarios).
 - [ ] Opcional: instalador de escritorio con Tauri.
 - [ ] README pensado para usuarios, con capturas y un GIF de demostración.

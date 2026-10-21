@@ -58,6 +58,8 @@ export async function init() {
   setInterval(() => { if (dpr() !== lastDpr) { lastDpr = dpr(); onResize(); } }, 1000);
   refreshMicDevices();
   protectStorage();
+  // abrir sin conexión e instalarla como app (sw.js: primero la red, la caché si no hay)
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch((e) => console.warn('service worker', e));
   loadLicense();
   refreshSttCached();
   // bienvenida solo la primera vez y sin notas (quien ya usaba Peniwiser no la necesita)
