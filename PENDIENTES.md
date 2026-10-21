@@ -81,7 +81,7 @@ IndexedDB sigue siendo la caché local: la app funciona sin conexión y sincroni
 - [x] Buscar en las notas (las transcripciones ya son texto) y saltar al resultado. *(Menú ☰ → «Buscar en las notas»: busca en nombres y textos, sin distinguir tildes.)*
 - [x] Exportar a PDF y SVG, además de PNG. *(Menú ☰ → Exportar: PNG · SVG · PDF. El SVG es vectorial; el PDF lleva la imagen en alta resolución. Falta, si hace falta: PDF vectorial.)*
 - [x] Formas básicas (línea recta, rectángulo, círculo) manteniendo pulsado al final del trazo. *(También elipse; sin levantar el lápiz se ajusta. Se desactiva en Configuración → Lápiz y notas.)*
-- [ ] Más idiomas en Whisper: hoy solo se distingue inglés/español (`WHISPER_LANG`); Whisper admite unos 100.
+- [x] Más idiomas en Whisper: hoy solo se distingue inglés/español (`WHISPER_LANG`); Whisper admite unos 100. *(38 opciones en 31 idiomas, incluidas las variantes de español e inglés. La versión de transformers.js incluida no detecta el idioma sola: hay que elegirlo.)*
 - [ ] Interfaz en inglés (separar los textos de la interfaz en un archivo de traducciones).
 - [ ] Bienvenida la primera vez: atajos básicos y aviso antes de descargar el modelo de voz (80/250 MB), con su progreso.
 

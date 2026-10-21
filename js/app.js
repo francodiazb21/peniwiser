@@ -2668,19 +2668,32 @@
 
   /* ============================ dictado por voz ============================ */
   const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+  // Código BCP-47 (el servicio de Edge distingue variantes; Whisper solo usa el idioma) y nombre propio
   const VOICE_LANGS = [
     ['es-ES', 'Español (España)'], ['es-MX', 'Español (México)'], ['es-AR', 'Español (Argentina)'],
     ['es-CL', 'Español (Chile)'], ['es-CO', 'Español (Colombia)'], ['es-US', 'Español (EE. UU.)'],
-    ['en-US', 'English (US)'],
+    ['en-US', 'English (US)'], ['en-GB', 'English (UK)'],
+    ['pt-BR', 'Português (Brasil)'], ['pt-PT', 'Português (Portugal)'], ['fr-FR', 'Français'], ['it-IT', 'Italiano'],
+    ['de-DE', 'Deutsch'], ['ca-ES', 'Català'], ['gl-ES', 'Galego'], ['eu-ES', 'Euskara'], ['nl-NL', 'Nederlands'],
+    ['sv-SE', 'Svenska'], ['nb-NO', 'Norsk'], ['da-DK', 'Dansk'], ['fi-FI', 'Suomi'], ['pl-PL', 'Polski'],
+    ['cs-CZ', 'Čeština'], ['ro-RO', 'Română'], ['hu-HU', 'Magyar'], ['el-GR', 'Ελληνικά'], ['tr-TR', 'Türkçe'],
+    ['ru-RU', 'Русский'], ['uk-UA', 'Українська'], ['he-IL', 'עברית'], ['ar-SA', 'العربية'], ['hi-IN', 'हिन्दी'],
+    ['id-ID', 'Bahasa Indonesia'], ['vi-VN', 'Tiếng Việt'], ['th-TH', 'ไทย'], ['zh-CN', '中文 (简体)'],
+    ['ja-JP', '日本語'], ['ko-KR', '한국어'],
   ];
   const dictEl = $('#dictation');
   let dict = null;
 
   function defaultVoiceLang() {
     const langs = navigator.languages || [navigator.language || ''];
-    const es = langs.find((l) => /^es(-|$)/i.test(l));
-    const exact = es && VOICE_LANGS.find(([c]) => c.toLowerCase() === es.toLowerCase());
-    return exact ? exact[0] : 'es-ES';
+    // el idioma del sistema si está en la lista (exacto o, si no, la primera variante); si no, español
+    for (const l of langs) {
+      const exact = VOICE_LANGS.find(([c]) => c.toLowerCase() === l.toLowerCase());
+      if (exact) return exact[0];
+      const same = VOICE_LANGS.find(([c]) => c.split('-')[0] === l.split('-')[0].toLowerCase());
+      if (same) return same[0];
+    }
+    return 'es-ES';
   }
   const joinText = (a, b) => {
     b = b.trim();
@@ -2798,7 +2811,8 @@
   // WebGPU solo si el navegador lo tiene y no ha fallado ya en esta sesión
   const sttDevice = () => (prefs.sttDevice === 'webgpu' && navigator.gpu && !stt.gpuFailed ? 'webgpu' : 'wasm');
   const sttKey = () => prefs.sttModel + '/' + sttDevice();
-  const WHISPER_LANG = (code) => (/^en/i.test(code) ? 'english' : 'spanish');
+  // Whisper usa el código de dos letras ("es", "fr"…); el noruego es "no"
+  const WHISPER_LANG = (code) => { const l = String(code || 'es').split('-')[0].toLowerCase(); return l === 'nb' ? 'no' : l; };
   const STT_MODELS = { base: { label: 'Rápido', size: 80 }, small: { label: 'Preciso', size: 250 } };
   function sttGetWorker() {
     if (sttWorker) return sttWorker;
