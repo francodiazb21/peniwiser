@@ -85,6 +85,7 @@
     penSide: 'pan',     // botón lateral del lápiz: 'pan' (mover) o 'eraser'
     smooth: 'mid',      // estabilizador del trazo
     ptrColor: '',       // color de las flechas de las notas ('' = gris según el tema)
+    shapes: true,       // línea, rectángulo o círculo al mantener el lápiz quieto al final del trazo
     sttDevice: 'webgpu', // Whisper en la tarjeta gráfica ('webgpu', vuelve sola a la CPU si falla) o en la CPU ('wasm')
     lastBackup: null,   // fecha de la última copia de seguridad
     backupSince: null,  // primer arranque, para el recordatorio si aún no hay ninguna copia
@@ -133,7 +134,7 @@
     try {
       const s = JSON.parse(localStorage.getItem(PREFS_KEY) || 'null');
       if (s) {
-        for (const k of ['tool', 'theme', 'bg', 'lastNoteId', 'voiceLang', 'mic', 'micClean', 'sttEngine', 'sttModel', 'penSide', 'smooth', 'ptrColor', 'sttDevice', 'lastBackup', 'backupSince', 'backupDays', 'backupSnooze']) if (s[k] != null) p[k] = s[k];
+        for (const k of ['tool', 'theme', 'bg', 'lastNoteId', 'voiceLang', 'mic', 'micClean', 'sttEngine', 'sttModel', 'penSide', 'smooth', 'ptrColor', 'shapes', 'sttDevice', 'lastBackup', 'backupSince', 'backupDays', 'backupSnooze']) if (s[k] != null) p[k] = s[k];
         if (s.tools) for (const t of Object.keys(p.tools)) Object.assign(p.tools[t], s.tools[t] || {});
         // acciones nuevas conservan su atajo por defecto
         if (s.keys) for (const id of Object.keys(DEFAULT_KEYS)) if (Array.isArray(s.keys[id])) p.keys[id] = s.keys[id].filter((c) => typeof c === 'string');
@@ -1136,8 +1137,10 @@
     const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
     const list = evs.length ? evs : [e];
     if (live.kind === 'draw') {
+      if (live.snapped) { adjustShape(e); return; }
       for (const ev of list) addPoint(ev);
       advanceLive();
+      shapeWatch(e);
     } else if (live.kind === 'erase') {
       for (const ev of list) eraseTo(ev);
     } else if (live.kind === 'lasso') {
@@ -1211,6 +1214,7 @@
       color: toolName === 'eraser' ? '#000000' : t.color,
       opacity: t.opacity, size: t.size / view.scale, pts: [],
     };
+    shapeStop();
     live = { kind: 'draw', id: e.pointerId, layer, stroke, sm: null, b: newBuilder(), tail: null };
     liveCacheValid = false;
     addPoint(e);
@@ -1240,11 +1244,119 @@
     if (fresh && liveCacheValid) fillLive(liveStroke, fresh);
     requestLayer(live.layer);
   }
+  /* ---- formas: mantener el lápiz quieto al final del trazo ---- */
+  /*
+   * Si el lápiz se queda quieto SHAPE_HOLD_MS sin levantarlo, el trazo se convierte en una línea
+   * recta, un rectángulo, un círculo o una elipse (si se parece lo bastante). Sin levantar el
+   * lápiz, la forma se ajusta: la línea sigue a la punta y las cerradas cambian de tamaño.
+   */
+  const SHAPE_HOLD_MS = 550;
+  const SHAPE_NAMES = { line: 'Línea recta', rect: 'Rectángulo', circle: 'Círculo', ellipse: 'Elipse' };
+  let shapeTimer = 0, shapeAnchor = null;
+  function shapeWatch(e) {
+    if (!prefs.shapes || !live || live.kind !== 'draw' || live.snapped || live.stroke.tool === 'eraser') return;
+    if (shapeAnchor && Math.hypot(e.clientX - shapeAnchor.x, e.clientY - shapeAnchor.y) < 4) return; // temblor de la mano
+    shapeAnchor = { x: e.clientX, y: e.clientY };
+    clearTimeout(shapeTimer);
+    shapeTimer = setTimeout(snapShape, SHAPE_HOLD_MS);
+  }
+  function shapeStop() { clearTimeout(shapeTimer); shapeTimer = 0; shapeAnchor = null; }
+
+  /** Reconoce la forma de los puntos [x, y, p, …] (mundo). Devuelve null si no se parece a ninguna. */
+  function recognizeShape(pts) {
+    const n = pts.length / 3;
+    if (n < 4) return null;
+    let L = 0, pr = 0;
+    const b = [Infinity, Infinity, -Infinity, -Infinity];
+    for (let i = 0; i < n; i++) {
+      const x = pts[i * 3], y = pts[i * 3 + 1];
+      if (i) L += Math.hypot(x - pts[i * 3 - 3], y - pts[i * 3 - 2]);
+      pr += pts[i * 3 + 2];
+      b[0] = Math.min(b[0], x); b[1] = Math.min(b[1], y); b[2] = Math.max(b[2], x); b[3] = Math.max(b[3], y);
+    }
+    pr /= n;
+    if (L * view.scale < 30) return null; // demasiado pequeño
+    const sx = pts[0], sy = pts[1], ex = pts[(n - 1) * 3], ey = pts[(n - 1) * 3 + 1];
+    const chord = Math.hypot(ex - sx, ey - sy);
+    // línea: casi tan larga como el recorrido y sin desviarse
+    if (chord > L * 0.9) {
+      let dev = 0;
+      for (let i = 0; i < n; i++) dev = Math.max(dev, distPointSeg(pts[i * 3], pts[i * 3 + 1], sx, sy, ex, ey));
+      if (dev < chord * 0.08) return { kind: 'line', p: pr, sx, sy, ex, ey };
+    }
+    // cerradas: termina cerca de donde empezó
+    const w = b[2] - b[0], h = b[3] - b[1], diag = Math.hypot(w, h);
+    if (chord > diag * 0.3 || L < diag * 1.8 || Math.min(w, h) < diag * 0.12) return null;
+    const cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2, rx = w / 2, ry = h / 2, rm = Math.min(rx, ry);
+    let eErr = 0, rErr = 0;
+    for (let i = 0; i < n; i++) {
+      const x = pts[i * 3], y = pts[i * 3 + 1];
+      eErr += Math.abs(Math.hypot((x - cx) / rx, (y - cy) / ry) - 1);
+      rErr += Math.min(x - b[0], b[2] - x, y - b[1], b[3] - y) / rm;
+    }
+    eErr /= n; rErr /= n;
+    if (Math.min(eErr, rErr) > 0.13) return null;
+    if (rErr < eErr) return { kind: 'rect', p: pr, cx, cy, rx, ry };
+    if (Math.abs(rx / ry - 1) < 0.2) { const r = (rx + ry) / 2; return { kind: 'circle', p: pr, cx, cy, rx: r, ry: r }; }
+    return { kind: 'ellipse', p: pr, cx, cy, rx, ry };
+  }
+  function shapePoints(s) {
+    const out = [], P = (x, y) => out.push(x, y, s.p);
+    if (s.kind === 'line') {
+      for (let i = 0; i <= 16; i++) P(s.sx + ((s.ex - s.sx) * i) / 16, s.sy + ((s.ey - s.sy) * i) / 16);
+    } else if (s.kind === 'rect') {
+      const c = [[s.cx - s.rx, s.cy - s.ry], [s.cx + s.rx, s.cy - s.ry], [s.cx + s.rx, s.cy + s.ry], [s.cx - s.rx, s.cy + s.ry]];
+      for (let e = 0; e < 4; e++) {
+        const [ax, ay] = c[e], [bx, by] = c[(e + 1) % 4];
+        // puntos más juntos cerca de las esquinas: así quedan casi en ángulo recto
+        for (const t of [0, 0.01, 0.03, 0.25, 0.5, 0.75, 0.97, 0.99]) P(ax + (bx - ax) * t, ay + (by - ay) * t);
+      }
+      P(c[0][0], c[0][1]); P(c[0][0] + (c[1][0] - c[0][0]) * 0.01, c[0][1]);
+    } else {
+      for (let i = 0; i <= 72; i++) { const a = (i / 72) * TAU - Math.PI / 2; P(s.cx + Math.cos(a) * s.rx, s.cy + Math.sin(a) * s.ry); }
+      P(s.cx + Math.cos(TAU / 72 - Math.PI / 2) * s.rx, s.cy + Math.sin(TAU / 72 - Math.PI / 2) * s.ry); // solapar el cierre
+    }
+    return out;
+  }
+  /** Sustituye los puntos del trazo en curso y reconstruye su dibujo. */
+  function setLivePoints(pts) {
+    const st = live.stroke, n = pts.length / 3;
+    st.pts = pts; st.ox = pts[0]; st.oy = pts[1];
+    const b = newBuilder();
+    for (let i = 0; i < n; i++) builderPush(st, b, pts[i * 3], pts[i * 3 + 1], pts[i * 3 + 2], true);
+    live.b = b; live.tail = null;
+    liveCacheValid = false;
+    advanceLive();
+  }
+  function snapShape() {
+    shapeTimer = 0;
+    if (!live || live.kind !== 'draw' || live.snapped) return;
+    const s = recognizeShape(live.stroke.pts);
+    if (!s) return;
+    live.snapped = s;
+    live.snapFrom = { ...lastPointer }; // para ajustar el tamaño sin levantar el lápiz
+    live.snapBase = { rx: s.rx, ry: s.ry };
+    setLivePoints(shapePoints(s));
+    toast(SHAPE_NAMES[s.kind] + ' · mueve el lápiz para ajustarla');
+  }
+  function adjustShape(e) {
+    const s = live.snapped, w = screenToWorld(e.clientX, e.clientY);
+    if (s.kind === 'line') { s.ex = w.x; s.ey = w.y; }
+    else {
+      const f = screenToWorld(live.snapFrom.x, live.snapFrom.y);
+      const d0 = Math.hypot(f.x - s.cx, f.y - s.cy) || 1e-9;
+      const k = clamp(Math.hypot(w.x - s.cx, w.y - s.cy) / d0, 0.05, 20);
+      s.rx = live.snapBase.rx * k; s.ry = live.snapBase.ry * k;
+    }
+    setLivePoints(shapePoints(s));
+  }
+
   function finishStroke() {
+    shapeStop();
     const { stroke, layer } = live;
     const pts = stroke.pts;
-    // terminar exactamente donde se levantó el lápiz
-    if (live.lastRaw && pts.length >= 3) {
+    // terminar exactamente donde se levantó el lápiz (salvo si se convirtió en forma)
+    if (live.lastRaw && pts.length >= 3 && !live.snapped) {
       const lx = pts[pts.length - 3], ly = pts[pts.length - 2];
       if (lx !== live.lastRaw.x || ly !== live.lastRaw.y) pts.push(live.lastRaw.x, live.lastRaw.y, pts[pts.length - 1]);
     }
@@ -4959,6 +5071,10 @@
         <div class="seg" data-pref="smooth"><button data-v="low">Bajo</button><button data-v="mid">Medio</button><button data-v="high">Alto</button></div>
       </div>
       <div class="st-row">
+        <div class="st-txt"><div class="st-label">Formas al mantener el lápiz quieto</div><div class="st-sub">Al final del trazo, sin levantarlo: línea recta, rectángulo, círculo o elipse.</div></div>
+        ${switchHtml('shapes', prefs.shapes)}
+      </div>
+      <div class="st-row">
         <div class="st-txt"><div class="st-label">Color de las flechas</div><div class="st-sub">Las que salen de las notas para señalar el dibujo.</div></div>
         <div class="st-swatches">
           <button class="sw auto" data-c="" title="Automático (gris según el tema)"></button>
@@ -4975,6 +5091,10 @@
       for (const b of seg.querySelectorAll('button')) b.addEventListener('click', () => { prefs[k] = b.dataset.v; savePrefs(); sync(); });
       sync();
     }
+    body.querySelector('[data-switch="shapes"]').addEventListener('click', (e) => {
+      prefs.shapes = !prefs.shapes; savePrefs();
+      setSwitch(e.currentTarget, prefs.shapes);
+    });
     const sw = body.querySelector('.st-swatches');
     const custom = sw.querySelector('.custom input');
     const setPtrColor = (c) => {
@@ -5227,7 +5347,7 @@
     protectStorage();
     folderInit().catch(folderFail).finally(checkBackupReminder);
     setInterval(checkBackupReminder, 3600000);
-    if (window.peniwiserTest) window.peniwiserTest({ get note() { return note; }, get view() { return view; }, prefs, undo, redo, addLayer, saveNow, exportPNG, exportSVG, exportPDF, composeNote, contentBounds, fitView, toggleRecording, toggleAudio, openSettings, Store, exportBackup, importBackup, useFolder, folderScan: () => folderScan(true), folderFlush, get folderState() { return folderState; }, get folderStatus() { return folderStatus; }, openNote, makeThumb, createTextNote, dropPlacing, insertImageFile, selectImage, get selectedImage() { return selectedImage; }, setLasso, get sel() { return sel; }, deleteSelection, duplicateSelection, copySelection, pasteStrokes, toggleMenu, openSearchHit, buildStroke, requestRender, zoomAt, renderStats, get rendered() { return rendered; } });
+    if (window.peniwiserTest) window.peniwiserTest({ get note() { return note; }, get view() { return view; }, prefs, undo, redo, addLayer, saveNow, exportPNG, exportSVG, exportPDF, recognizeShape, composeNote, contentBounds, fitView, toggleRecording, toggleAudio, openSettings, Store, exportBackup, importBackup, useFolder, folderScan: () => folderScan(true), folderFlush, get folderState() { return folderState; }, get folderStatus() { return folderStatus; }, openNote, makeThumb, createTextNote, dropPlacing, insertImageFile, selectImage, get selectedImage() { return selectedImage; }, setLasso, get sel() { return sel; }, deleteSelection, duplicateSelection, copySelection, pasteStrokes, toggleMenu, openSearchHit, buildStroke, requestRender, zoomAt, renderStats, get rendered() { return rendered; } });
   }
   init();
 })();
