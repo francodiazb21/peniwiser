@@ -183,9 +183,29 @@
     return s.slice(0, s.length - s.trimStart().length) + r + s.slice(s.trimEnd().length);
   }
   const ask = (msg) => confirm(tr(msg));
+  /** Los botones de solo icono usan su title como nombre accesible (lectores de pantalla). */
+  function a11yNames(root) {
+    const list = root.matches && root.matches('button') ? [root] : root.querySelectorAll ? root.querySelectorAll('button') : [];
+    for (const b of list) {
+      let t = b.getAttribute('title');
+      if (!t && b.getAttribute('role') === 'switch') { // interruptores de Configuración: la etiqueta de su fila
+        const l = b.closest('.st-row') && b.closest('.st-row').querySelector('.st-label');
+        t = l && l.textContent.trim();
+      }
+      if (t && !b.textContent.trim() && b.getAttribute('aria-label') !== t) b.setAttribute('aria-label', t);
+    }
+  }
+  new MutationObserver((list) => {
+    for (const m of list) {
+      if (m.type === 'childList') { for (const n of m.addedNodes) if (n.nodeType === 1) a11yNames(n); }
+      else if (m.target.nodeType === 1 && m.target.matches('button')) a11yNames(m.target);
+    }
+  }).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['title'] });
+  document.addEventListener('DOMContentLoaded', () => a11yNames(document.body));
   // contenido del usuario: notas, nombres, lo dictado y los resultados de búsqueda
   const NO_TR = '.tn-text, .dc-text, .note-item .name, #noteTitle, .lname, .is-name, .np-hit, [contenteditable="true"], textarea';
   const TR_ATTRS = ['title', 'placeholder', 'aria-label'];
+  // (las traducciones de title también llegan a aria-label: a11yNames las copia)
   function trNode(n) {
     if (n.nodeType === 3) {
       const p = n.parentElement;
@@ -631,15 +651,31 @@
     ...(t.ptrs && t.ptrs.length ? { ptrs: t.ptrs.map((p) => ({ c: p.c, x: p.x, y: p.y })) } : {}),
     ...(t.kind === 'audio' ? { kind: 'audio', dur: t.dur, peaks: t.peaks } : {}),
   });
+  /*
+   * Versión del formato de los datos de una nota (`v`). Cada cambio futuro que no sea
+   * compatible sube NOTE_FORMAT y añade una función a MIGRATIONS que convierte de la versión
+   * anterior: así las notas antiguas (también las de copias y carpetas) se abren siempre.
+   * Una nota de una versión más nueva de Peniwiser se abre, pero no se sobrescribe.
+   */
+  const NOTE_FORMAT = 1;
+  const MIGRATIONS = [
+    (d) => d, // 0 → 1: el formato de siempre, ahora con número de versión
+  ];
+  function migrateData(data) {
+    let d = data, v = data.v || 0;
+    while (v < NOTE_FORMAT) { d = MIGRATIONS[v](d); v++; }
+    return { ...d, v: Math.max(v, data.v || 0) };
+  }
   function noteData(n) {
     return {
-      id: n.id, view: { ...n.view }, activeLayerId: n.activeLayerId,
+      id: n.id, v: NOTE_FORMAT, view: { ...n.view }, activeLayerId: n.activeLayerId,
       layers: n.layers.map((l) => ({ id: l.id, name: l.name, visible: l.visible, opacity: l.opacity, strokes: l.strokes.map(serStroke) })),
       texts: n.texts.filter((t) => !t._placing).map(serText),
       images: n.images.map(serImage),
     };
   }
-  function hydrateNote(meta, data) {
+  function hydrateNote(meta, raw) {
+    const data = migrateData(raw);
     const layers = (data.layers || []).map((l) => ({
       id: l.id || uid(), name: l.name || 'Capa', visible: l.visible !== false, opacity: l.opacity ?? 1,
       strokes: (l.strokes || []).filter((s) => s.pts && s.pts.length >= 3).map((s) => {
@@ -664,7 +700,7 @@
         opacity: im.opacity ?? 1, visible: im.visible !== false,
       })),
       activeLayerId: layers.some((l) => l.id === data.activeLayerId) ? data.activeLayerId : layers[layers.length - 1].id,
-      persisted: true, dirty: false,
+      persisted: true, dirty: false, newer: data.v > NOTE_FORMAT,
     };
   }
 
@@ -682,6 +718,7 @@
     const n = note;
     if (!n || (!n.dirty && !n.viewDirty && !(thumb && n.thumbStale))) return saving;
     if (!n.persisted && noteIsEmpty(n)) return saving; // no guardar notas vacías nunca usadas
+    if (n.newer) return saving; // de una versión más nueva: guardarla perdería lo que esta no entiende
     if (n.dirty) n.thumbStale = true;
     if (!n.thumb || (thumb && n.thumbStale)) { n.thumb = makeThumb(n); n.thumbStale = false; }
     n.dirty = false; n.viewDirty = false;
@@ -3890,6 +3927,7 @@
       if (!meta || !data) throw new Error('nota no encontrada');
       const n = hydrateNote(meta, data);
       setNote(n);
+      if (n.newer) toast('Esta nota es de una versión más nueva de Peniwiser: los cambios no se guardarán');
       // sin historial de deshacer, las grabaciones que la nota ya no usa sobran
       Store.delAudioOfNote(n.id, new Set([...n.texts.filter(isAudio).map((t) => t.id), ...n.images.map((im) => im.id)])).catch(() => {});
       return true;

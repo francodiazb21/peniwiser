@@ -170,6 +170,7 @@ window.PENIWISER_I18N = {
       'El navegador no lo ha permitido todavía. Se concede al usar Peniwiser a menudo.': "The browser hasn't allowed it yet. It is granted when you use Peniwiser often.",
       'No disponible en este navegador.': 'Not available in this browser.',
       // nombres por defecto (se ponen al crear la nota o la capa)
+      'Esta nota es de una versión más nueva de Peniwiser: los cambios no se guardarán': 'This note is from a newer version of Peniwiser: changes will not be saved',
       'Nota': 'Note', 'Capa': 'Layer', '(conflicto)': '(conflict)', '(restaurada)': '(restored)',
     },
     patterns: [
