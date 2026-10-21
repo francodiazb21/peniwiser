@@ -86,7 +86,7 @@ IndexedDB sigue siendo la caché local: la app funciona sin conexión y sincroni
 - [x] Bienvenida la primera vez: atajos básicos y aviso antes de descargar el modelo de voz (80/250 MB), con su progreso. *(También en ☰ → Ayuda y atajos. El aviso ofrece el modelo rápido o el servicio de Edge.)*
 
 ## 6. Calidad del código
-- [ ] Dividir `js/app.js` (unas 4.000 líneas) en módulos ES: almacenamiento, render, herramientas, notas, voz, configuración, sincronización. Sin compilador.
+- [x] Dividir `js/app.js` (unas 4.000 líneas) en módulos ES: almacenamiento, render, herramientas, notas, voz, configuración, sincronización. Sin compilador. *(23 módulos en `js/`; el README explica qué hay en cada uno.)*
 - [x] Convertir el gancho `window.peniwiserTest` en un conjunto de pruebas automáticas con Edge headless (dibujar, deshacer, guardar y recargar, copia y restauración, sincronización simulada). *(`node tests/run.js`: 52 comprobaciones en 1 minuto; `--todas` añade esfuerzo y voz.)*
 - [x] Control de versiones del formato de datos (`version` en `nota.json`) con migraciones, para cambios futuros sin romper notas antiguas. *(`v` en los datos de cada nota, `NOTE_FORMAT` y `MIGRATIONS` en app.js; una nota de una versión más nueva se abre sin sobrescribirla.)*
 - [x] Accesibilidad: `aria-label` en todos los botones de icono y foco visible con teclado. *(Automático a partir del `title`; los interruptores usan la etiqueta de su fila. Contorno al navegar con Tab.)*

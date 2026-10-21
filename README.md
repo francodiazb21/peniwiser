@@ -145,7 +145,14 @@ se conservan las dos versiones: la otra aparece como "(conflicto)". Edge pregunt
 carpeta; con "Permitir en todas las visitas" no vuelve a preguntar.
 
 ## Archivos
-- `index.html`, `css/style.css`, `js/app.js` — la aplicación
+- `index.html`, `css/style.css` — la página y su estilo
+- `js/app.js` — arranque; el resto son módulos ES (sin compilador, el navegador los carga solos):
+  - base: `util.js` (utilidades, iconos), `prefs.js` (preferencias, idioma, avisos), `dom.js` (elementos de la página)
+  - datos: `store.js` (IndexedDB), `note.js` (modelo de nota y guardado), `backup.js` (copias), `sync.js` (carpeta sincronizada)
+  - dibujo: `strokes.js` (geometría de los trazos), `render.js` (pintado, vista, zoom), `input.js` (lápiz, ratón, táctil, formas),
+    `history.js` (deshacer), `lasso.js`, `toolbar.js`
+  - contenido: `texts.js` (notas de texto y flechas), `images.js`, `voice.js` (dictado, micrófono, notas de voz), `layers.js`
+  - interfaz: `notes.js` (menú y lista de notas), `export.js` (PNG, SVG, PDF), `keys.js` (tema y atajos), `dialogs.js`, `settings.js`
 - `js/i18n.js` — traducciones de la interfaz (el español está en el código; aquí, el inglés)
 - `js/stt-worker.js`, `js/vendor/` — transcripción local (transformers.js 3.8.1 + ONNX Runtime)
 - `serve.js` — servidor estático local. Envía COOP/COEP para que la transcripción use varios
@@ -155,7 +162,7 @@ carpeta; con "Permitir en todas las visitas" no vuelve a preguntar.
 
 ## Pruebas
 `node tests/run.js` abre Edge sin ventana (puerto 5390, perfil nuevo: no toca tus notas) y
-comprueba dibujar, deshacer, guardar y recargar, copias, carpeta sincronizada, lazo, búsqueda,
+comprueba dibujar, deshacer, guardar y recargar, un recorrido por toda la interfaz, copias, carpeta sincronizada, lazo, búsqueda,
 exportar, formas, bienvenida y la interfaz en inglés (menos de un minuto).
 `node tests/run.js --todas` añade la prueba de esfuerzo y la de voz (descarga Whisper la
 primera vez); `node tests/run.js lazo` ejecuta solo una; `--ventana` las muestra en pantalla.

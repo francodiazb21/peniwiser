@@ -136,6 +136,7 @@ function helpers(b, name, results) {
     } catch (e) {
       results.push({ name: test.name, label: 'la prueba terminó con un error', ok: false });
       console.log('  FALLA ' + (e && e.stack ? e.stack.split('\n').slice(0, 3).join(' | ') : e));
+      for (const x of b.errors) console.log('    error en la página: ' + String(x).split('\n').slice(0, 2).join(' | '));
     } finally { await b.close(); }
   }
   srv.kill();
