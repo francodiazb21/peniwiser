@@ -83,7 +83,7 @@ IndexedDB sigue siendo la caché local: la app funciona sin conexión y sincroni
 - [x] Formas básicas (línea recta, rectángulo, círculo) manteniendo pulsado al final del trazo. *(También elipse; sin levantar el lápiz se ajusta. Se desactiva en Configuración → Lápiz y notas.)*
 - [x] Más idiomas en Whisper: hoy solo se distingue inglés/español (`WHISPER_LANG`); Whisper admite unos 100. *(38 opciones en 31 idiomas, incluidas las variantes de español e inglés. La versión de transformers.js incluida no detecta el idioma sola: hay que elegirlo.)*
 - [ ] Interfaz en inglés (separar los textos de la interfaz en un archivo de traducciones).
-- [ ] Bienvenida la primera vez: atajos básicos y aviso antes de descargar el modelo de voz (80/250 MB), con su progreso.
+- [x] Bienvenida la primera vez: atajos básicos y aviso antes de descargar el modelo de voz (80/250 MB), con su progreso. *(También en ☰ → Ayuda y atajos. El aviso ofrece el modelo rápido o el servicio de Edge.)*
 
 ## 6. Calidad del código
 - [ ] Dividir `js/app.js` (unas 4.000 líneas) en módulos ES: almacenamiento, render, herramientas, notas, voz, configuración, sincronización. Sin compilador.

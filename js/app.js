@@ -44,6 +44,7 @@
     fit: '<path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/>',
     lasso: '<path d="M7 22a5 5 0 0 1-2-4"/><path d="M3.3 14A6.8 6.8 0 0 1 2 10c0-4.4 4.5-8 10-8s10 3.6 10 8-4.5 8-10 8a12 12 0 0 1-5-1"/><circle cx="5" cy="16" r="2"/>',
     copy: '<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+    help: '<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>',
     image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.09-3.09a2 2 0 0 0-2.82 0L6 21"/>',
     download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/>',
     upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5"/><path d="M12 3v12"/>',
@@ -86,6 +87,8 @@
     smooth: 'mid',      // estabilizador del trazo
     ptrColor: '',       // color de las flechas de las notas ('' = gris según el tema)
     shapes: true,       // línea, rectángulo o círculo al mantener el lápiz quieto al final del trazo
+    welcomed: false,    // ya se mostró la bienvenida
+    sttAgreed: false,   // aceptó descargar el modelo de voz
     sttDevice: 'webgpu', // Whisper en la tarjeta gráfica ('webgpu', vuelve sola a la CPU si falla) o en la CPU ('wasm')
     lastBackup: null,   // fecha de la última copia de seguridad
     backupSince: null,  // primer arranque, para el recordatorio si aún no hay ninguna copia
@@ -134,7 +137,7 @@
     try {
       const s = JSON.parse(localStorage.getItem(PREFS_KEY) || 'null');
       if (s) {
-        for (const k of ['tool', 'theme', 'bg', 'lastNoteId', 'voiceLang', 'mic', 'micClean', 'sttEngine', 'sttModel', 'penSide', 'smooth', 'ptrColor', 'shapes', 'sttDevice', 'lastBackup', 'backupSince', 'backupDays', 'backupSnooze']) if (s[k] != null) p[k] = s[k];
+        for (const k of ['tool', 'theme', 'bg', 'lastNoteId', 'voiceLang', 'mic', 'micClean', 'sttEngine', 'sttModel', 'penSide', 'smooth', 'ptrColor', 'shapes', 'welcomed', 'sttAgreed', 'sttDevice', 'lastBackup', 'backupSince', 'backupDays', 'backupSnooze']) if (s[k] != null) p[k] = s[k];
         if (s.tools) for (const t of Object.keys(p.tools)) Object.assign(p.tools[t], s.tools[t] || {});
         // acciones nuevas conservan su atajo por defecto
         if (s.keys) for (const id of Object.keys(DEFAULT_KEYS)) if (Array.isArray(s.keys[id])) p.keys[id] = s.keys[id].filter((c) => typeof c === 'string');
@@ -2727,6 +2730,7 @@
     if (recState) { toast('Termina primero la grabación'); return; }
     const engine = prefs.sttEngine === 'edge' && SpeechRec ? 'edge' : 'local';
     if (engine === 'local' && (!window.MediaRecorder || !window.Worker)) { toast('Este navegador no puede transcribir'); return; }
+    if (engine === 'local' && !sttConsent(() => startDictation(target))) return;
     if (placing) dropPlacing();
     if (aiming) finishAim(true);
     closeFlyout();
@@ -3628,6 +3632,7 @@
         <button class="mi" data-act="restore">${icon('upload')}<span>Restaurar copia</span></button>
         <div class="msep"></div>
         <button class="mi" data-act="settings">${icon('settings')}<span>Configuración</span><kbd data-key="ui.settings"></kbd></button>
+        <button class="mi" data-act="help">${icon('help')}<span>Ayuda y atajos</span></button>
       </div>
       <div class="panel notes-panel">
         <div class="np-head"><span>Notas<small></small></span><button class="ibtn" data-act="new" title="Nueva nota">${icon('plus')}</button></div>
@@ -3646,6 +3651,7 @@
         else if (act === 'backup') exportBackup();
         else if (act === 'restore') $('#importInput').click();
         else if (act === 'settings') { toggleMenu(false); openSettings(); }
+        else if (act === 'help') { toggleMenu(false); showWelcome(); }
       });
     }
     for (const seg of menuEl.querySelectorAll('.seg[data-pref]')) {
@@ -4762,6 +4768,10 @@
 
   const typing = (e) => e.target.isContentEditable || (e.target.closest && e.target.closest('input, textarea, select'));
   addEventListener('keydown', (e) => {
+    if (dialogOpen) {
+      if (e.key === 'Escape') { e.preventDefault(); closeDialog(); }
+      return;
+    }
     if (settingsOpen) {
       if (e.key === 'Escape' && !typing(e)) { e.preventDefault(); closeSettings(); }
       return;
@@ -4807,6 +4817,78 @@
     e.preventDefault();
     releaseHolds('Mouse' + e.button);
   }, true);
+
+  /* ============================ diálogos: bienvenida y aviso de descarga ============================ */
+  const dialogEl = $('#dialog');
+  let dialogOpen = null; // función que lo cierra
+  /** Diálogo sencillo: { title, html, wide, buttons: [{ label, primary, run }] }. Esc o fuera = cerrar. */
+  function showDialog({ title, html, wide, buttons = [] }) {
+    closeDialog();
+    if (menuOpen) toggleMenu(false);
+    closeFlyout();
+    dialogEl.innerHTML = `
+      <div class="st-backdrop"></div>
+      <div class="dlg-panel panel${wide ? ' wide' : ''}" role="dialog" aria-label="${esc(title)}">
+        <div class="st-head"><span>${esc(title)}</span><button class="ibtn" data-a="close" title="Cerrar (Esc)" aria-label="Cerrar">${icon('x')}</button></div>
+        <div class="dlg-body">${html}</div>
+        <div class="dlg-foot">${buttons.map((b, i) => `<button class="btn ${b.primary ? 'primary' : 'st-btn'}" data-i="${i}">${esc(b.label)}</button>`).join('')}</div>
+      </div>`;
+    const close = () => { dialogEl.hidden = true; dialogEl.innerHTML = ''; dialogOpen = null; };
+    dialogOpen = close;
+    dialogEl.querySelector('.st-backdrop').addEventListener('click', close);
+    dialogEl.querySelector('[data-a="close"]').addEventListener('click', close);
+    for (const b of dialogEl.querySelectorAll('[data-i]')) b.addEventListener('click', () => { close(); const f = buttons[b.dataset.i].run; if (f) f(); });
+    dialogEl.hidden = false;
+    const primary = dialogEl.querySelector('.btn.primary');
+    if (primary) primary.focus();
+  }
+  function closeDialog() { if (dialogOpen) dialogOpen(); }
+
+  const kbdOf = (id) => { const c = (prefs.keys[id] || [])[0]; return c ? `<kbd>${esc(comboLabel(c))}</kbd>` : ''; };
+  function showWelcome() {
+    const row = (ic, title, text) => `<div class="wl-row"><span class="wl-ic">${icon(ic)}</span><div><div class="wl-t">${title}</div><div class="wl-s">${text}</div></div></div>`;
+    showDialog({
+      title: 'Te damos la bienvenida a Peniwiser',
+      wide: true,
+      html: `<p class="wl-intro">Una pizarra infinita para tomar notas a mano, con tu voz y con imágenes. Todo se guarda solo.</p>
+        <div class="wl-grid">
+          ${row('pen', 'Dibujar', `Lápiz ${kbdOf('tool.pen')} · Pincel ${kbdOf('tool.brush')} · Borrador ${kbdOf('tool.eraser')}. Mantén pulsada una herramienta para cambiar color y tamaño.`)}
+          ${row('lasso', 'Seleccionar', `Lazo ${kbdOf('tool.lasso')}: rodea trazos para moverlos, escalarlos o copiarlos.`)}
+          ${row('fit', 'Moverse', `Mantén ${kbdOf('hold.pan')} y arrastra (o el botón lateral del lápiz). Rueda del ratón: zoom. ${kbdOf('hold.zoomwheel')}: rueda de zoom.`)}
+          ${row('mic', 'Voz', `${kbdOf('voice.record')} graba una nota de voz y ${kbdOf('voice.dictate')} la convierte en texto. Mantén pulsado para hablar.`)}
+          ${row('edit', 'Formas', 'Al final de un trazo, deja el lápiz quieto: se vuelve línea recta, rectángulo o círculo.')}
+          ${row('settings', 'Configuración', `${kbdOf('ui.settings')}: micrófono, botones de la tablet y una carpeta de OneDrive o Dropbox para tener las notas en todos tus equipos.`)}
+        </div>
+        <p class="wl-foot">Puedes volver a ver esto en ☰ → Ayuda y atajos.</p>`,
+      buttons: [
+        { label: 'Configurar la tablet', run: () => openSettings('keys') },
+        { label: 'Empezar', primary: true },
+      ],
+    });
+  }
+
+  /**
+   * Antes de la primera transcripción local: avisar de la descarga del modelo (y dar alternativas).
+   * Devuelve true si se puede empezar ya.
+   */
+  function sttConsent(onGo) {
+    if (prefs.sttAgreed || stt.cachedNow || stt.ready === sttKey()) return true;
+    const m = STT_MODELS[prefs.sttModel];
+    const buttons = [{ label: 'Cancelar' }];
+    if (SpeechRec) buttons.push({ label: 'Usar el servicio de Edge', run: () => { prefs.sttEngine = 'edge'; savePrefs(); onGo(); } });
+    if (prefs.sttModel !== 'base') buttons.push({ label: `Modelo rápido (${STT_MODELS.base.size} MB)`, run: () => { prefs.sttModel = 'base'; prefs.sttAgreed = true; savePrefs(); onGo(); } });
+    buttons.push({ label: 'Descargar y empezar', primary: true, run: () => { prefs.sttAgreed = true; savePrefs(); onGo(); } });
+    showDialog({
+      title: 'Descargar el modelo de voz',
+      html: `<p>Para convertir tu voz en texto <b>en este equipo</b> (privado, sin enviar nada a internet), Peniwiser descarga
+        una sola vez el modelo Whisper <b>«${m.label}»</b>: unos <b>${m.size} MB</b>${sttDevice() === 'webgpu' ? ', en su versión para la tarjeta gráfica' : ''}.</p>
+        <p>Después funciona sin conexión. Mientras se descarga ya puedes hablar: verás el progreso en el panel.</p>`,
+      buttons,
+    });
+    return false;
+  }
+  /** Al arrancar y al cambiar de modelo: ¿ya está descargado? (para no preguntar sin motivo) */
+  async function refreshSttCached() { stt.cachedNow = await sttCached(prefs.sttModel); }
 
   /* ============================ configuración ============================ */
   const settingsEl = $('#settings');
@@ -4896,6 +4978,7 @@
     for (const seg of body.querySelectorAll('.seg[data-pref]')) {
       for (const b of seg.querySelectorAll('button')) b.addEventListener('click', () => {
         prefs[seg.dataset.pref] = b.dataset.v; savePrefs();
+        refreshSttCached();
         renderSttStatus();
       });
     }
@@ -5183,7 +5266,7 @@
   const PTR_COLORS = ['#1f2328', '#e03131', '#f76707', '#f59f00', '#2f9e44', '#1971c2', '#6741d9', '#c2255c'];
 
   /* ---- cerrar menús al pulsar fuera ---- */
-  const isUi = (t) => [toolbar, flyout, layersEl, menuEl, $('#topbar'), zoomBox, $('#dictation'), settingsEl, hudEl, imgSelEl, wheelEl, backupEl, folderEl, lassoSelEl].some((el) => el.contains(t));
+  const isUi = (t) => [toolbar, flyout, layersEl, menuEl, $('#topbar'), zoomBox, $('#dictation'), settingsEl, hudEl, imgSelEl, wheelEl, backupEl, folderEl, lassoSelEl, dialogEl].some((el) => el.contains(t));
   document.addEventListener('pointerdown', (e) => {
     const t = e.target;
     // fijar la punta del puntero donde se toque
@@ -5359,9 +5442,15 @@
     setInterval(() => { if (dpr() !== lastDpr) { lastDpr = dpr(); onResize(); } }, 1000);
     refreshMicDevices();
     protectStorage();
+    refreshSttCached();
+    // bienvenida solo la primera vez y sin notas (quien ya usaba Peniwiser no la necesita)
+    if (!prefs.welcomed) {
+      if (!metaCache.length && !window.peniwiserTest) showWelcome();
+      prefs.welcomed = true; savePrefs();
+    }
     folderInit().catch(folderFail).finally(checkBackupReminder);
     setInterval(checkBackupReminder, 3600000);
-    if (window.peniwiserTest) window.peniwiserTest({ get note() { return note; }, get view() { return view; }, prefs, undo, redo, addLayer, saveNow, exportPNG, exportSVG, exportPDF, recognizeShape, composeNote, contentBounds, fitView, toggleRecording, toggleAudio, openSettings, Store, exportBackup, importBackup, useFolder, folderScan: () => folderScan(true), folderFlush, get folderState() { return folderState; }, get folderStatus() { return folderStatus; }, openNote, makeThumb, createTextNote, dropPlacing, insertImageFile, selectImage, get selectedImage() { return selectedImage; }, setLasso, get sel() { return sel; }, deleteSelection, duplicateSelection, copySelection, pasteStrokes, toggleMenu, openSearchHit, buildStroke, requestRender, zoomAt, renderStats, get rendered() { return rendered; } });
+    if (window.peniwiserTest) window.peniwiserTest({ get note() { return note; }, get view() { return view; }, prefs, undo, redo, addLayer, saveNow, exportPNG, exportSVG, exportPDF, recognizeShape, composeNote, contentBounds, fitView, toggleRecording, toggleAudio, openSettings, Store, exportBackup, importBackup, useFolder, folderScan: () => folderScan(true), folderFlush, get folderState() { return folderState; }, get folderStatus() { return folderStatus; }, openNote, makeThumb, createTextNote, dropPlacing, insertImageFile, selectImage, get selectedImage() { return selectedImage; }, setLasso, get sel() { return sel; }, deleteSelection, duplicateSelection, copySelection, pasteStrokes, toggleMenu, openSearchHit, showWelcome, startDictation, get stt() { return stt; }, buildStroke, requestRender, zoomAt, renderStats, get rendered() { return rendered; } });
   }
   init();
 })();
