@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="es" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+  <title>Peniwiser</title>
+  <meta name="theme-color" content="#fafaf8">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <!-- Pizarra: lienzo de fondo + un lienzo por capa -->
+  <div id="board"></div>
+  <!-- Notas de texto (por encima de todas las capas de dibujo) -->
+  <div id="texts"></div>
+  <!-- Marco de la imagen seleccionada (mover, redimensionar, opacidad) -->
+  <div id="imgSel" hidden></div>
+  <!-- Rueda de zoom (mientras se mantiene su tecla o el botón del lápiz) -->
+  <div id="zoomWheel" hidden></div>
+  <div id="cursor" hidden></div>
+
+  <!-- Dictado por voz -->
+  <div id="dictation" class="panel" hidden></div>
+  <!-- Indicador de "mantener pulsado para grabar" -->
+  <div id="voiceHud" class="panel" hidden></div>
+
+  <!-- Menú sándwich + título -->
+  <div id="topbar">
+    <button id="menuBtn" class="fab" title="Menú" aria-label="Menú"></button>
+    <div id="noteTitle" title="Clic para renombrar" spellcheck="false"></div>
+  </div>
+  <div id="menu" aria-hidden="true"></div>
+
+  <!-- Herramientas -->
+  <div id="toolbar" class="panel"></div>
+  <div id="flyout" class="panel" hidden></div>
+
+  <!-- Capas -->
+  <div id="layers"></div>
+
+  <!-- Zoom -->
+  <div id="zoomBox" class="panel"></div>
+
+  <!-- Configuración (micrófono, atajos, lápiz) -->
+  <div id="settings" hidden></div>
+
+  <div id="toast"></div>
+  <input type="file" id="importInput" accept=".json,.peniwiser,application/json" hidden>
+  <input type="file" id="imageInput" accept="image/*" hidden>
+
+  <script src="js/app.js"></script>
+</body>
+</html>

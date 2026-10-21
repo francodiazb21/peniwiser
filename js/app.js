@@ -1,0 +1,4064 @@
+'use strict';
+/*
+ * Peniwiser — pizarra infinita para notas rápidas con lápiz.
+ *
+ * Coordenadas: los trazos se guardan en "mundo" (doble precisión).
+ *   pantalla = mundo * view.scale + (view.x, view.y)
+ * Cada trazo guarda su propio origen (ox, oy) y su Path2D en coordenadas
+ * locales, para que el zoom extremo no pierda precisión en el lienzo.
+ */
+(() => {
+  /* ============================ utilidades ============================ */
+  const $ = (s, r = document) => r.querySelector(s);
+  const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+  const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const dpr = () => window.devicePixelRatio || 1;
+  const TAU = Math.PI * 2;
+
+  const MIN_SCALE = 1e-12, MAX_SCALE = 1e12;
+  const SIZE_MIN = 1, SIZE_MAX = 150;
+  const HOLD_MS = 380;
+  const PALETTE = [
+    '#1f2328', '#f8f9fa', '#868e96', '#e03131', '#f76707', '#f59f00', '#2f9e44',
+    '#0c8599', '#1971c2', '#2f6fed', '#6741d9', '#c2255c', '#8d5524',
+  ];
+  const INK_LIGHT = '#1f2328', INK_DARK = '#f8f9fa';
+
+  const ICONS = {
+    pen: '<path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/><path d="m14.5 5.5 3 3"/>',
+    brush: '<path d="m9.06 11.9 8.07-8.06a2.85 2.85 0 1 1 4.03 4.03l-8.06 8.08"/><path d="M7.07 14.94c-1.66 0-3 1.35-3 3.02 0 1.33-2.5 1.52-2 2.02 1.08 1.1 2.49 2.02 4 2.02 2.2 0 4-1.8 4-4.04a3.01 3.01 0 0 0-3-3.02z"/>',
+    eraser: '<path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"/><path d="M22 21H7"/><path d="m5 11 9 9"/>',
+    undo: '<path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/>',
+    redo: '<path d="M21 7v6h-6"/><path d="M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3l3 2.7"/>',
+    layers: '<path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/>',
+    eye: '<path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>',
+    eyeOff: '<path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.53 13.53 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><path d="m2 2 20 20"/>',
+    trash: '<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>',
+    plus: '<path d="M12 5v14"/><path d="M5 12h14"/>',
+    up: '<path d="m18 15-6-6-6 6"/>',
+    down: '<path d="m6 9 6 6 6-6"/>',
+    search: '<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>',
+    edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
+    filePlus: '<path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5Z"/><path d="M14 2v6h6"/><path d="M12 12v6"/><path d="M9 15h6"/>',
+    fit: '<path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/>',
+    image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.09-3.09a2 2 0 0 0-2.82 0L6 21"/>',
+    download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/>',
+    upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5"/><path d="M12 3v12"/>',
+    minus: '<path d="M5 12h14"/>',
+    broom: '<path d="M3 21h18"/><path d="M5 21v-4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v4"/><path d="M12 15V3"/>',
+    mic: '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M19 10v1a7 7 0 0 1-14 0v-1"/><path d="M12 18v4"/>',
+    type: '<path d="M4 7V4h16v3"/><path d="M9 20h6"/><path d="M12 4v16"/>',
+    transcribe: '<rect x="2.5" y="3" width="6" height="10" rx="3"/><path d="M1 10a4.5 4.5 0 0 0 9 0"/><path d="M5.5 14.5V18"/><path d="M14 6h7"/><path d="M14 11h7"/><path d="M14 16h4"/>',
+    play: '<path d="M7 4.5v15a1 1 0 0 0 1.5.86l12-7.5a1 1 0 0 0 0-1.72l-12-7.5A1 1 0 0 0 7 4.5Z" fill="currentColor"/>',
+    pause: '<rect x="6" y="4" width="4" height="16" rx="1" fill="currentColor"/><rect x="14" y="4" width="4" height="16" rx="1" fill="currentColor"/>',
+    settings: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
+    x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+  };
+  const icon = (n) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[n]}</svg>`;
+
+  const TOOL_INFO = {
+    pen: { label: 'Lápiz', key: 'P' },
+    brush: { label: 'Pincel', key: 'B' },
+    eraser: { label: 'Borrador', key: 'E' },
+  };
+
+  /* ============================ preferencias ============================ */
+  const PREFS_KEY = 'peniwiser.prefs';
+  const DEFAULT_PREFS = {
+    tool: 'pen',
+    tools: {
+      pen: { color: INK_LIGHT, opacity: 1, size: 3 },
+      brush: { color: '#2f6fed', opacity: 0.8, size: 18 },
+      eraser: { size: 28, opacity: 1, mode: 'stroke' },
+    },
+    theme: 'light',
+    bg: 'dots',
+    lastNoteId: null,
+    voiceLang: null,
+    mic: '',            // deviceId del micrófono ('' = el predeterminado de Windows)
+    micClean: true,     // reducción de ruido, eco y ganancia automática
+    sttEngine: 'local', // transcripción: 'local' (Whisper en este equipo) o 'edge' (servicio de Edge)
+    sttModel: 'small',  // modelo de Whisper: 'base' (rápido) o 'small' (preciso)
+    penSide: 'pan',     // botón lateral del lápiz: 'pan' (mover) o 'eraser'
+    smooth: 'mid',      // estabilizador del trazo
+    ptrColor: '',       // color de las flechas de las notas ('' = gris según el tema)
+    keys: null,         // atajos: { acción: ['Ctrl+KeyZ', 'Mouse3', ...] }
+  };
+  /*
+   * Atajos por defecto. Se guardan por tecla física (KeyboardEvent.code) para que
+   * no dependan de Mayús ni de la distribución; "Mouse3/Mouse4" son los botones
+   * atrás/adelante (los botones de la tablet pueden emitir teclas o esos botones).
+   */
+  const DEFAULT_KEYS = {
+    'tool.pen': ['KeyP', 'Digit1'],
+    'tool.brush': ['KeyB', 'Digit2'],
+    'tool.eraser': ['KeyE', 'Digit3'],
+    'tool.swap': ['KeyX'],
+    'hold.eraser': [],
+    'size.down': ['BracketLeft'],
+    'size.up': ['BracketRight'],
+    'voice.record': ['KeyR'],
+    'voice.dictate': ['KeyV'],
+    'edit.undo': ['Ctrl+KeyZ'],
+    'edit.redo': ['Ctrl+KeyY', 'Ctrl+Shift+KeyZ'],
+    'hold.pan': ['Space'],
+    'hold.zoomwheel': ['KeyZ'],
+    'view.zoomIn': ['Ctrl+Equal', 'Ctrl+NumpadAdd', 'Ctrl+BracketRight'],
+    'view.zoomOut': ['Ctrl+Minus', 'Ctrl+NumpadSubtract', 'Ctrl+Slash'],
+    'view.reset': ['Ctrl+Digit0', 'Ctrl+Numpad0'],
+    'view.fit': ['Shift+Digit1'],
+    'note.new': [],
+    'layer.new': [],
+    'image.add': ['KeyI'],
+    'export.png': [],
+    'ui.menu': ['KeyM'],
+    'ui.layers': ['KeyL'],
+    'ui.theme': [],
+    'ui.settings': ['Ctrl+Comma'],
+  };
+  function loadPrefs() {
+    const p = structuredClone(DEFAULT_PREFS);
+    p.keys = structuredClone(DEFAULT_KEYS);
+    try {
+      const s = JSON.parse(localStorage.getItem(PREFS_KEY) || 'null');
+      if (s) {
+        for (const k of ['tool', 'theme', 'bg', 'lastNoteId', 'voiceLang', 'mic', 'micClean', 'sttEngine', 'sttModel', 'penSide', 'smooth', 'ptrColor']) if (s[k] != null) p[k] = s[k];
+        if (s.tools) for (const t of Object.keys(p.tools)) Object.assign(p.tools[t], s.tools[t] || {});
+        // acciones nuevas conservan su atajo por defecto
+        if (s.keys) for (const id of Object.keys(DEFAULT_KEYS)) if (Array.isArray(s.keys[id])) p.keys[id] = s.keys[id].filter((c) => typeof c === 'string');
+      }
+    } catch { /* sin almacenamiento: usar valores por defecto */ }
+    if (!TOOL_INFO[p.tool]) p.tool = 'pen';
+    return p;
+  }
+  const prefs = loadPrefs();
+  function savePrefs() {
+    try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch { /* ignorar */ }
+  }
+
+  /* ============================ almacenamiento (IndexedDB) ============================ */
+  const Store = {
+    db: null,
+    mem: { meta: new Map(), data: new Map(), audio: new Map() },
+    async open() {
+      try {
+        this.db = await new Promise((res, rej) => {
+          const r = indexedDB.open('peniwiser', 2);
+          r.onupgradeneeded = () => {
+            const db = r.result;
+            if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta', { keyPath: 'id' });
+            if (!db.objectStoreNames.contains('data')) db.createObjectStore('data', { keyPath: 'id' });
+            // grabaciones de las notas de voz: { id, noteId, blob }
+            if (!db.objectStoreNames.contains('audio')) db.createObjectStore('audio', { keyPath: 'id' }).createIndex('noteId', 'noteId');
+          };
+          r.onsuccess = () => res(r.result);
+          r.onerror = () => rej(r.error);
+        });
+      } catch (e) {
+        console.warn('IndexedDB no disponible', e);
+        this.db = null;
+        toast('Sin almacenamiento: las notas no se guardarán al cerrar');
+      }
+    },
+    read(store, fn) {
+      if (!this.db) return Promise.resolve(fn(this.mem[store]));
+      return new Promise((res, rej) => {
+        const tx = this.db.transaction(store, 'readonly');
+        const r = fn(tx.objectStore(store));
+        tx.oncomplete = () => res(r.result);
+        tx.onerror = tx.onabort = () => rej(tx.error);
+      });
+    },
+    allMeta() { return this.read('meta', (s) => (s instanceof Map ? [...s.values()] : s.getAll())); },
+    getMeta(id) { return this.read('meta', (s) => (s instanceof Map ? s.get(id) : s.get(id))); },
+    getData(id) { return this.read('data', (s) => (s instanceof Map ? s.get(id) : s.get(id))); },
+    put(meta, data) {
+      if (!this.db) { this.mem.meta.set(meta.id, meta); this.mem.data.set(data.id, data); return Promise.resolve(); }
+      return new Promise((res, rej) => {
+        const tx = this.db.transaction(['meta', 'data'], 'readwrite');
+        tx.objectStore('meta').put(meta);
+        tx.objectStore('data').put(data);
+        tx.oncomplete = () => res();
+        tx.onerror = tx.onabort = () => rej(tx.error);
+      });
+    },
+    del(id) {
+      if (!this.db) { this.mem.meta.delete(id); this.mem.data.delete(id); return Promise.resolve(); }
+      return new Promise((res, rej) => {
+        const tx = this.db.transaction(['meta', 'data'], 'readwrite');
+        tx.objectStore('meta').delete(id);
+        tx.objectStore('data').delete(id);
+        tx.oncomplete = () => res();
+        tx.onerror = tx.onabort = () => rej(tx.error);
+      });
+    },
+    getAudio(id) { return this.read('audio', (s) => s.get(id)); },
+    audioOfNote(noteId) {
+      return this.read('audio', (s) => (s instanceof Map ? [...s.values()].filter((a) => a.noteId === noteId) : s.index('noteId').getAll(noteId)));
+    },
+    putAudio(rec) {
+      if (!this.db) { this.mem.audio.set(rec.id, rec); return Promise.resolve(); }
+      return new Promise((res, rej) => {
+        const tx = this.db.transaction('audio', 'readwrite');
+        tx.objectStore('audio').put(rec);
+        tx.oncomplete = () => res();
+        tx.onerror = tx.onabort = () => rej(tx.error);
+      });
+    },
+    /** Borra las grabaciones de una nota, salvo las de `keep` (ids aún en uso). */
+    delAudioOfNote(noteId, keep) {
+      if (!this.db) {
+        for (const [k, v] of this.mem.audio) if (v.noteId === noteId && !(keep && keep.has(k))) this.mem.audio.delete(k);
+        return Promise.resolve();
+      }
+      return new Promise((res, rej) => {
+        const tx = this.db.transaction('audio', 'readwrite');
+        const s = tx.objectStore('audio');
+        const r = s.index('noteId').getAllKeys(noteId);
+        r.onsuccess = () => { for (const k of r.result) if (!keep || !keep.has(k)) s.delete(k); };
+        tx.oncomplete = () => res();
+        tx.onerror = tx.onabort = () => rej(tx.error);
+      });
+    },
+  };
+
+  /* ============================ geometría de trazos ============================ */
+  function pressureRadius(tool, R, p) {
+    if (tool === 'pen') return R * (0.4 + 0.6 * p);
+    if (tool === 'brush') return R * (0.08 + 0.92 * Math.pow(p, 1.3));
+    return R;
+  }
+
+  /*
+   * Un trazo se dibuja como la unión de círculos y envolventes tangentes entre
+   * círculos consecutivos, todos con la misma orientación (regla nonzero => unión
+   * limpia, sin oscurecer solapes). Se construye en flujo para poder dibujarlo de
+   * forma incremental mientras se traza: el coste por fotograma no crece con la
+   * longitud del trazo.
+   */
+  const THIN = 0.35; // distancia mínima entre puntos, relativa al radio
+
+  function newBuilder() {
+    return { P: [], L: 0, lx: 0, ly: 0, committed: 0, em: newEmitter(), bb: [Infinity, Infinity, -Infinity, -Infinity], path: new Path2D() };
+  }
+  /** Añade un punto (coordenadas de mundo). Devuelve false si se descarta por estar demasiado cerca. */
+  function builderPush(st, b, wx, wy, p, force) {
+    const R = st.size / 2, x = wx - st.ox, y = wy - st.oy;
+    if (b.P.length) {
+      const dx = x - b.lx, dy = y - b.ly, d2 = dx * dx + dy * dy, md = R * THIN;
+      if (!force && d2 < md * md) return false;
+      b.L += Math.sqrt(d2);
+    }
+    let r = pressureRadius(st.tool, R, p);
+    if (st.tool === 'brush') { const ts = R * 2.2; if (b.L < ts) r *= 0.3 + 0.7 * Math.sqrt(b.L / ts); }
+    b.P.push(x, y, Math.max(r, R * 0.03));
+    b.lx = x; b.ly = y;
+    return true;
+  }
+  /** Muestras Catmull-Rom del segmento i (t en [0,1)), subdividido según su curvatura. */
+  function segSamples(P, m, i, out) {
+    const a = Math.max(i - 1, 0) * 3, b = i * 3, c = (i + 1) * 3, d = Math.min(i + 2, m - 1) * 3;
+    const x0 = P[a], y0 = P[a + 1], x1 = P[b], y1 = P[b + 1], r1 = P[b + 2];
+    const x2 = P[c], y2 = P[c + 1], r2 = P[c + 2], x3 = P[d], y3 = P[d + 1];
+    const ax = -x0 + x2, ay = -y0 + y2;
+    const bx = 2 * x0 - 5 * x1 + 4 * x2 - x3, by = 2 * y0 - 5 * y1 + 4 * y2 - y3;
+    const cx = -x0 + 3 * x1 - 3 * x2 + x3, cy = -y0 + 3 * y1 - 3 * y2 + y3;
+    // desviación de la curva respecto a la cuerda en t = 0.5
+    const mx = 0.5 * (2 * x1 + ax * 0.5 + bx * 0.25 + cx * 0.125), my = 0.5 * (2 * y1 + ay * 0.5 + by * 0.25 + cy * 0.125);
+    const dev = Math.hypot(mx - (x1 + x2) / 2, my - (y1 + y2) / 2);
+    const tol = Math.min(r1, r2) * 0.08;
+    const steps = dev <= tol ? 1 : Math.min(12, Math.ceil(Math.sqrt(dev / tol)));
+    for (let s = 0; s < steps; s++) {
+      const t = s / steps, t2 = t * t, t3 = t2 * t;
+      out.push(0.5 * (2 * x1 + ax * t + bx * t2 + cx * t3), 0.5 * (2 * y1 + ay * t + by * t2 + cy * t3), r1 + (r2 - r1) * t);
+    }
+  }
+
+  function newEmitter() { return { n: 0, px: 0, py: 0, pr: 0, pc: false, dx: 0, dy: 0, pa: 0, hasDir: false }; }
+  function circle(path, x, y, r) { path.moveTo(x + r, y); path.arc(x, y, r, 0, TAU); }
+  /** Emite un punto del trazo: envolvente desde el anterior y, si hace falta, círculo de unión. */
+  function emit(em, path, bb, x, y, r) {
+    if (x - r < bb[0]) bb[0] = x - r;
+    if (y - r < bb[1]) bb[1] = y - r;
+    if (x + r > bb[2]) bb[2] = x + r;
+    if (y + r > bb[3]) bb[3] = y + r;
+    if (em.n === 0) {
+      circle(path, x, y, r);
+      em.px = x; em.py = y; em.pr = r; em.pc = true; em.n = 1;
+      return;
+    }
+    const px = em.px, py = em.py, pr = em.pr;
+    const dx = x - px, dy = y - py, d = Math.hypot(dx, dy);
+    if (d <= Math.abs(pr - r) || d === 0) {
+      // un círculo contiene al otro
+      if (r > pr) { circle(path, x, y, r); em.px = x; em.py = y; em.pr = r; em.pc = true; em.hasDir = false; }
+      else if (!em.pc) { circle(path, px, py, pr); em.pc = true; }
+      return;
+    }
+    const ux = dx / d, uy = dy / d, a = (pr - r) / d;
+    // círculo en la unión anterior solo si gira o cambia el grosor de golpe
+    if (!em.pc && (!em.hasDir || ux * em.dx + uy * em.dy < 0.985 || Math.abs(a - em.pa) > 0.06)) circle(path, px, py, pr);
+    const b = Math.sqrt(Math.max(0, 1 - a * a));
+    const v1x = a * ux - b * uy, v1y = a * uy + b * ux;
+    const v2x = a * ux + b * uy, v2y = a * uy - b * ux;
+    // Si no hay círculo en la unión, la envolvente retrocede un poco para solaparse con
+    // la anterior: dos polígonos que solo se tocan dejan una costura visible al suavizar.
+    const back = em.hasDir ? Math.min(pr * 0.3, d * 0.5) : 0;
+    const qx = px - ux * back, qy = py - uy * back;
+    const Ax = qx + pr * v1x, Ay = qy + pr * v1y, Bx = x + r * v1x, By = y + r * v1y;
+    const Cx = x + r * v2x, Cy = y + r * v2y, Dx = qx + pr * v2x, Dy = qy + pr * v2y;
+    // misma orientación que los círculos (positiva con y hacia abajo)
+    if ((Bx - Ax) * (Cy - Ay) - (By - Ay) * (Cx - Ax) >= 0) {
+      path.moveTo(Ax, Ay); path.lineTo(Bx, By); path.lineTo(Cx, Cy); path.lineTo(Dx, Dy);
+    } else {
+      path.moveTo(Ax, Ay); path.lineTo(Dx, Dy); path.lineTo(Cx, Cy); path.lineTo(Bx, By);
+    }
+    path.closePath();
+    em.dx = ux; em.dy = uy; em.pa = a; em.hasDir = true;
+    em.px = x; em.py = y; em.pr = r; em.pc = false; em.n++;
+  }
+  function finishEmit(em, path) { if (em.n && !em.pc) circle(path, em.px, em.py, em.pr); }
+  /** Emite los segmentos [from, to) del trazo. */
+  function emitSegments(P, path, em, bb, from, to) {
+    const m = P.length / 3, tmp = [];
+    for (let i = from; i < to; i++) {
+      tmp.length = 0;
+      segSamples(P, m, i, tmp);
+      for (let k = 0; k < tmp.length; k += 3) emit(em, path, bb, tmp[k], tmp[k + 1], tmp[k + 2]);
+    }
+  }
+  function emitTail(P, path, em, bb, from) {
+    const m = P.length / 3;
+    emitSegments(P, path, em, bb, from, m - 1);
+    emit(em, path, bb, P[(m - 1) * 3], P[(m - 1) * 3 + 1], P[(m - 1) * 3 + 2]);
+    finishEmit(em, path);
+  }
+
+  /** Construcción completa del trazo (al terminarlo o al cargar una nota). */
+  function buildStroke(st, final) {
+    const raw = st.pts, n = raw.length / 3;
+    st.ox = raw[0]; st.oy = raw[1];
+    const b = newBuilder();
+    for (let i = 0; i < n; i++) builderPush(st, b, raw[i * 3], raw[i * 3 + 1], raw[i * 3 + 2], i === n - 1);
+    const P = b.P, m = P.length / 3, R = st.size / 2;
+    if (final && st.tool === 'brush' && m > 2) {
+      // afinado de la punta final del pincel
+      const te = R * 3.2;
+      let dist = 0;
+      for (let k = m - 1; k >= 0; k--) {
+        if (k < m - 1) dist += Math.hypot(P[k * 3 + 3] - P[k * 3], P[k * 3 + 4] - P[k * 3 + 1]);
+        if (dist >= te) break;
+        P[k * 3 + 2] = Math.max(P[k * 3 + 2] * (0.12 + 0.88 * Math.sqrt(dist / te)), R * 0.03);
+      }
+    }
+    const path = new Path2D();
+    emitTail(P, path, b.em, b.bb, 0);
+    st.path = path;
+    st.bbox = [st.ox + b.bb[0], st.oy + b.bb[1], st.ox + b.bb[2], st.oy + b.bb[3]];
+  }
+
+  /**
+   * Avance incremental del trazo en curso: los segmentos que ya no pueden cambiar
+   * (Catmull-Rom solo depende de 4 puntos) se emiten una única vez; la punta se
+   * recalcula en cada fotograma. Devuelve el Path2D recién consolidado (o null).
+   */
+  function builderAdvance(b) {
+    const m = b.P.length / 3;
+    let fresh = null;
+    if (b.committed <= m - 3) {
+      fresh = new Path2D();
+      emitSegments(b.P, fresh, b.em, b.bb, b.committed, m - 2);
+      b.committed = m - 2;
+      b.path.addPath(fresh);
+    }
+    const tail = new Path2D();
+    if (m) emitTail(b.P, tail, { ...b.em }, b.bb.slice(), b.committed);
+    return { fresh, tail };
+  }
+
+  /** r (opcional): solo los trazos que tocan ese rectángulo de pantalla [x0, y0, x1, y1]. */
+  function drawStrokes(ctx, strokes, v, W, H, d, r) {
+    const s = v.scale;
+    const x0 = ((r ? r[0] : 0) - v.x) / s, y0 = ((r ? r[1] : 0) - v.y) / s;
+    const x1 = ((r ? r[2] : W) - v.x) / s, y1 = ((r ? r[3] : H) - v.y) / s;
+    const k = s * d;
+    for (const st of strokes) {
+      if (st._erased || !st.path) continue;
+      const b = st.bbox;
+      if (b[2] < x0 || b[0] > x1 || b[3] < y0 || b[1] > y1) continue;
+      if ((b[2] - b[0]) * s < 0.15 && (b[3] - b[1]) * s < 0.15) continue; // invisible a este zoom
+      ctx.globalCompositeOperation = st.tool === 'eraser' ? 'destination-out' : 'source-over';
+      ctx.globalAlpha = st.opacity;
+      ctx.fillStyle = st.tool === 'eraser' ? '#000' : st.color;
+      ctx.setTransform(k, 0, 0, k, (st.ox * s + v.x) * d, (st.oy * s + v.y) * d);
+      ctx.fill(st.path);
+    }
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+  }
+
+  function distPointSeg(px, py, ax, ay, bx, by) {
+    const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+    let t = l2 > 0 ? ((px - ax) * dx + (py - ay) * dy) / l2 : 0;
+    t = clamp(t, 0, 1);
+    return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+  }
+  function segSegDist(ax, ay, bx, by, cx, cy, dx, dy) {
+    const o = (px, py, qx, qy, rx, ry) => (qx - px) * (ry - py) - (qy - py) * (rx - px);
+    const d1 = o(ax, ay, bx, by, cx, cy), d2 = o(ax, ay, bx, by, dx, dy);
+    const d3 = o(cx, cy, dx, dy, ax, ay), d4 = o(cx, cy, dx, dy, bx, by);
+    if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) return 0;
+    return Math.min(
+      distPointSeg(ax, ay, cx, cy, dx, dy), distPointSeg(bx, by, cx, cy, dx, dy),
+      distPointSeg(cx, cy, ax, ay, bx, by), distPointSeg(dx, dy, ax, ay, bx, by),
+    );
+  }
+  function strokeHit(st, ax, ay, bx, by, re) {
+    const b = st.bbox;
+    if (Math.max(ax, bx) + re < b[0] || Math.min(ax, bx) - re > b[2] || Math.max(ay, by) + re < b[1] || Math.min(ay, by) - re > b[3]) return false;
+    const p = st.pts, n = p.length / 3, R = st.size / 2;
+    if (n === 1) return distPointSeg(p[0], p[1], ax, ay, bx, by) < re + pressureRadius(st.tool, R, p[2]);
+    for (let i = 0; i < n - 1; i++) {
+      const r = pressureRadius(st.tool, R, Math.max(p[i * 3 + 2], p[i * 3 + 5]));
+      if (segSegDist(p[i * 3], p[i * 3 + 1], p[i * 3 + 3], p[i * 3 + 4], ax, ay, bx, by) < re + r) return true;
+    }
+    return false;
+  }
+
+  /* ============================ modelo de nota ============================ */
+  let note = null;   // nota abierta
+  let view = { x: 0, y: 0, scale: 1 };
+  let metaCache = [];
+  const history = { undo: [], redo: [] };
+
+  const fmtName = new Intl.DateTimeFormat('es', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  function makeLayer(name) { return { id: uid(), name, visible: true, opacity: 1, strokes: [] }; }
+  function createNote() {
+    const now = Date.now();
+    const layer = makeLayer('Capa 1');
+    return {
+      id: uid(), name: 'Nota ' + fmtName.format(now), created: now, updated: now,
+      view: { x: innerWidth / 2, y: innerHeight / 2, scale: 1 },
+      layers: [layer], texts: [], images: [], activeLayerId: layer.id, persisted: false, dirty: false, thumb: null,
+    };
+  }
+  const activeLayer = () => note.layers.find((l) => l.id === note.activeLayerId) || note.layers[note.layers.length - 1];
+  const noteIsEmpty = (n) => n.layers.every((l) => l.strokes.length === 0) && !n.texts.length && !n.images.length;
+  /*
+   * Imágenes (lienzo o referencia): rectángulo en coordenadas de mundo bajo todas las capas.
+   * El archivo va en el almacén de medios de IndexedDB (el mismo de los audios), por id.
+   */
+  const serImage = (im) => ({ id: im.id, name: im.name, x: im.x, y: im.y, w: im.w, h: im.h, iw: im.iw, ih: im.ih, opacity: im.opacity, visible: im.visible });
+
+  const serStroke = (s) => ({ id: s.id, tool: s.tool, color: s.color, opacity: s.opacity, size: s.size, pts: s.pts });
+  const serText = (t) => ({
+    id: t.id, text: t.text, x: t.x, y: t.y, fs: t.fs, mw: t.mw, w: t.w, h: t.h, visible: t.visible,
+    ...(t.bw ? { bw: t.bw, bh: t.bh || 0 } : {}),
+    ...(t.ptrs && t.ptrs.length ? { ptrs: t.ptrs.map((p) => ({ c: p.c, x: p.x, y: p.y })) } : {}),
+    ...(t.kind === 'audio' ? { kind: 'audio', dur: t.dur, peaks: t.peaks } : {}),
+  });
+  function noteData(n) {
+    return {
+      id: n.id, view: { ...n.view }, activeLayerId: n.activeLayerId,
+      layers: n.layers.map((l) => ({ id: l.id, name: l.name, visible: l.visible, opacity: l.opacity, strokes: l.strokes.map(serStroke) })),
+      texts: n.texts.filter((t) => !t._placing).map(serText),
+      images: n.images.map(serImage),
+    };
+  }
+  function hydrateNote(meta, data) {
+    const layers = (data.layers || []).map((l) => ({
+      id: l.id || uid(), name: l.name || 'Capa', visible: l.visible !== false, opacity: l.opacity ?? 1,
+      strokes: (l.strokes || []).filter((s) => s.pts && s.pts.length >= 3).map((s) => {
+        const st = { id: s.id || uid(), tool: s.tool, color: s.color, opacity: s.opacity ?? 1, size: s.size, pts: Array.from(s.pts) };
+        buildStroke(st, true);
+        return st;
+      }),
+    }));
+    if (!layers.length) layers.push(makeLayer('Capa 1'));
+    const v = data.view && isFinite(data.view.scale) && data.view.scale > 0 ? data.view : { x: innerWidth / 2, y: innerHeight / 2, scale: 1 };
+    return {
+      id: meta.id, name: meta.name, created: meta.created, updated: meta.updated, thumb: meta.thumb || null,
+      view: { x: v.x, y: v.y, scale: v.scale }, layers,
+      texts: (data.texts || []).filter((t) => t && t.fs > 0 && (t.kind === 'audio' ? t.id : typeof t.text === 'string')).map((t) => ({
+        id: t.id || uid(), text: t.text || '', x: t.x, y: t.y, fs: t.fs, mw: t.mw || t.fs * 16, w: t.w || 0, h: t.h || 0, visible: t.visible !== false,
+        bw: t.bw > 0 ? t.bw : 0, bh: t.bh > 0 ? t.bh : 0,
+        ptrs: Array.isArray(t.ptrs) ? migratePtrs(t, t.ptrs) : [],
+        ...(t.kind === 'audio' ? { kind: 'audio', dur: t.dur || 0, peaks: Array.isArray(t.peaks) ? t.peaks : [] } : {}),
+      })),
+      images: (data.images || []).filter((im) => im && im.id && im.w > 0 && im.h > 0).map((im) => ({
+        id: im.id, name: im.name || 'Imagen', x: im.x, y: im.y, w: im.w, h: im.h, iw: im.iw || 0, ih: im.ih || 0,
+        opacity: im.opacity ?? 1, visible: im.visible !== false,
+      })),
+      activeLayerId: layers.some((l) => l.id === data.activeLayerId) ? data.activeLayerId : layers[layers.length - 1].id,
+      persisted: true, dirty: false,
+    };
+  }
+
+  /* ============================ guardado ============================ */
+  let saveTimer = 0, saving = Promise.resolve();
+  function scheduleSave(content) {
+    if (content) { note.dirty = true; note.updated = Date.now(); }
+    note.viewDirty = true;
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(saveNow, content ? 900 : 1500);
+  }
+  function saveNow() {
+    clearTimeout(saveTimer);
+    const n = note;
+    if (!n || (!n.dirty && !n.viewDirty)) return saving;
+    if (!n.persisted && noteIsEmpty(n)) return saving; // no guardar notas vacías nunca usadas
+    if (n.dirty || !n.thumb) n.thumb = makeThumb(n);
+    n.dirty = false; n.viewDirty = false;
+    const meta = { id: n.id, name: n.name, created: n.created, updated: n.updated, thumb: n.thumb };
+    const data = noteData(n);
+    saving = saving.then(() => Store.put(meta, data)).then(() => {
+      n.persisted = true;
+      const i = metaCache.findIndex((m) => m.id === meta.id);
+      if (i >= 0) metaCache[i] = meta; else metaCache.push(meta);
+      if (menuOpen) renderNotesList();
+    }).catch((e) => { console.error(e); toast('No se pudo guardar la nota'); });
+    return saving;
+  }
+  addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveNow(); });
+  addEventListener('pagehide', () => saveNow());
+
+  /* ============================ DOM y lienzos ============================ */
+  const board = $('#board');
+  const cursorEl = $('#cursor');
+  const toolbar = $('#toolbar');
+  const flyout = $('#flyout');
+  const layersEl = $('#layers');
+  const menuEl = $('#menu');
+  const menuBtn = $('#menuBtn');
+  const titleEl = $('#noteTitle');
+  const zoomBox = $('#zoomBox');
+  const toastEl = $('#toast');
+
+  const bgCanvas = document.createElement('canvas');
+  board.appendChild(bgCanvas);
+  const imgCanvas = document.createElement('canvas'); // imágenes: entre el fondo y las capas
+  board.appendChild(imgCanvas);
+  const layerCanvases = new Map();
+  const liveCache = document.createElement('canvas');   // capa activa sin el trazo en curso
+  const liveStroke = document.createElement('canvas');  // parte consolidada del trazo en curso
+  const liveTmp = document.createElement('canvas');     // composición por fotograma
+  let liveCacheValid = false;
+
+  function sizeCanvas(c) {
+    const d = dpr();
+    c.width = Math.max(1, Math.round(innerWidth * d));
+    c.height = Math.max(1, Math.round(innerHeight * d));
+    c.style.width = innerWidth + 'px';
+    c.style.height = innerHeight + 'px';
+  }
+  function syncLayerCanvases() {
+    const ids = new Set(note.layers.map((l) => l.id));
+    for (const [id, c] of layerCanvases) if (!ids.has(id)) { c.remove(); layerCanvases.delete(id); }
+    for (const l of note.layers) {
+      let c = layerCanvases.get(l.id);
+      if (!c) { c = document.createElement('canvas'); sizeCanvas(c); layerCanvases.set(l.id, c); }
+      board.appendChild(c); // reordena según el orden de capas
+      c.style.opacity = l.opacity;
+      c.style.display = l.visible ? '' : 'none';
+    }
+  }
+
+  let colors = {};
+  function readColors() {
+    const cs = getComputedStyle(document.documentElement);
+    const v = (k) => cs.getPropertyValue(k).trim();
+    colors = { board: v('--board'), dot: v('--dot'), line: v('--line'), noteBg: v('--note-bg'), noteBorder: v('--note-border'), noteInk: v('--note-ink'), ptr: v('--ptr') };
+  }
+
+  /* ============================ render ============================ */
+  /*
+   * Mover y hacer zoom sin redibujar miles de trazos en cada fotograma:
+   *  - `rendered` es la vista con la que están pintados los lienzos de capas e imágenes.
+   *  - Mover (mismo zoom): se desplaza lo ya pintado y solo se dibujan las franjas que
+   *    entran en pantalla.
+   *  - Zoom: la tarjeta gráfica escala lo ya pintado (transform CSS) y, al parar, se
+   *    redibuja nítido. El fondo, las notas y las flechas siempre van a la vista actual.
+   * Cualquier cambio de contenido (requestRender) obliga a redibujar todo.
+   */
+  let raf = 0, needAll = false, contentDirty = true, rendered = null, settleTimer = 0, lastFull = 0;
+  const dirtyLayers = new Set();
+  const SETTLE_MS = 140;
+  const renderStats = { full: 0, shift: 0, zoom: 0, why: {} }; // para las pruebas de fluidez
+  function schedule() { if (!raf) raf = requestAnimationFrame(flush); }
+  function requestRender() { needAll = true; contentDirty = true; liveCacheValid = false; schedule(); }
+  /** Solo cambió la vista (mover / zoom). */
+  function requestView() { needAll = true; schedule(); }
+  function requestLayer(l) { dirtyLayers.add(l); schedule(); }
+  const renderedIsView = () => rendered && !rendered.zoomed && !refreshing && rendered.x === view.x && rendered.y === view.y && rendered.scale === view.scale;
+  const paintCanvases = () => [imgCanvas, ...note.layers.filter((l) => l.visible).map((l) => layerCanvases.get(l.id)).filter(Boolean)];
+
+  function flush() {
+    raf = 0;
+    if (needAll) {
+      needAll = false;
+      renderBg();
+      const sized = rendered && rendered.w === imgCanvas.width && rendered.h === imgCanvas.height;
+      const drawing = live && live.kind !== 'pan'; // trazo o borrado en curso
+      if (contentDirty || !sized || drawing || dirtyLayers.size) {
+        const why = contentDirty ? 'content' : !sized ? 'size' : drawing ? 'live' : 'layer';
+        renderStats.why[why] = (renderStats.why[why] || 0) + 1;
+        fullRender();
+      }
+      else if (view.scale === rendered.scale && !rendered.zoomed) shiftRender();
+      else zoomPreview();
+      renderTexts();
+      positionImgSel();
+      updateZoom();
+    } else if (dirtyLayers.size) {
+      // una capa cambió (trazo nuevo, borrado…): si los lienzos no están en la vista actual, todo
+      if (!renderedIsView()) fullRender();
+      else { for (const l of dirtyLayers) if (l.visible && note.layers.includes(l)) renderLayer(l); dirtyLayers.clear(); }
+    }
+    if (layersOpen) scheduleLayerThumbs();
+  }
+  // cada lienzo recuerda con qué vista está pintado (_rv): así se pueden refrescar de a uno
+  const snap = () => ({ x: view.x, y: view.y, scale: view.scale });
+  let refreshing = null; // cola de lienzos por redibujar nítidos, uno por fotograma
+  function paintOne(c) {
+    if (c === imgCanvas) renderImages();
+    else { const l = note.layers.find((x) => layerCanvases.get(x.id) === c); if (l) renderLayer(l); }
+    c._rv = snap();
+  }
+  function fullRender() {
+    renderStats.full++;
+    if (!live) snapView(); // < medio píxel: invisible, y desplazar después queda exacto
+    clearTimeout(settleTimer);
+    refreshing = null;
+    contentDirty = false;
+    dirtyLayers.clear();
+    rendered = { ...snap(), w: imgCanvas.width, h: imgCanvas.height, zoomed: false };
+    for (const c of [imgCanvas, ...layerCanvases.values()]) c._rv = snap();
+    renderImages();
+    for (const l of note.layers) if (l.visible) renderLayer(l);
+    applyXform();
+    lastFull = performance.now();
+  }
+  /** Transform CSS de cada lienzo: lleva lo pintado con su vista a la vista actual. */
+  function applyXform() {
+    for (const c of [imgCanvas, ...layerCanvases.values()]) {
+      const rv = c._rv || rendered;
+      const k = view.scale / rv.scale, tx = view.x - rv.x * k, ty = view.y - rv.y * k;
+      const t = k === 1 && tx === 0 && ty === 0 ? '' : `translate(${tx}px, ${ty}px) scale(${k})`;
+      if (c.style.transform !== t) c.style.transform = t;
+    }
+  }
+  function shiftRender() {
+    const d = dpr(), W = rendered.w, H = rendered.h;
+    // desplazamiento en píxeles enteros del lienzo (sin remuestrear: nítido); el resto, por CSS
+    const dx = Math.round((view.x - rendered.x) * d), dy = Math.round((view.y - rendered.y) * d);
+    renderStats.shift++;
+    if (!dx && !dy) { applyXform(); return; }
+    if (Math.abs(dx) >= W * 0.5 || Math.abs(dy) >= H * 0.5) { fullRender(); return; }
+    const canvases = paintCanvases();
+    for (const c of canvases) {
+      const ctx = c.getContext('2d');
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalCompositeOperation = 'copy'; // copia desplazada y deja vacío lo que entra
+      ctx.drawImage(c, dx, dy);
+      ctx.globalCompositeOperation = 'source-over';
+    }
+    rendered.x += dx / d; rendered.y += dy / d;
+    if (Math.abs(rendered.x - view.x) < 1e-7) rendered.x = view.x;
+    if (Math.abs(rendered.y - view.y) < 1e-7) rendered.y = view.y;
+    for (const c of canvases) c._rv = { x: rendered.x, y: rendered.y, scale: rendered.scale };
+    // franjas nuevas, en píxeles enteros del lienzo (+2 de margen para el suavizado)
+    const strips = [];
+    if (dx > 0) strips.push([0, 0, dx + 2, H]); else if (dx < 0) strips.push([W + dx - 2, 0, W, H]);
+    if (dy > 0) strips.push([0, 0, W, dy + 2]); else if (dy < 0) strips.push([0, H + dy - 2, W, H]);
+    const rv = { x: rendered.x, y: rendered.y, scale: rendered.scale }, cw = W / d, ch = H / d;
+    for (const [x0, y0, x1, y1] of strips) {
+      const clip = (ctx) => { ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.beginPath(); ctx.rect(x0, y0, x1 - x0, y1 - y0); ctx.clip(); ctx.clearRect(x0, y0, x1 - x0, y1 - y0); };
+      const r = [x0 / d, y0 / d, x1 / d, y1 / d]; // en píxeles de pantalla, para descartar trazos
+      const ic = imgCanvas.getContext('2d');
+      clip(ic); drawImages(ic, note.images, rv, cw, ch, d); ic.restore();
+      for (const l of note.layers) {
+        const c = l.visible && layerCanvases.get(l.id);
+        if (!c) continue;
+        const ctx = c.getContext('2d');
+        clip(ctx); drawStrokes(ctx, l.strokes, rv, cw, ch, d, r); ctx.restore();
+      }
+    }
+    applyXform();
+  }
+  function zoomPreview() {
+    renderStats.zoom++;
+    rendered.zoomed = true;
+    applyXform();
+    // al parar se redibuja nítido; con un zoom muy distinto, también durante el gesto
+    clearTimeout(settleTimer);
+    const k = view.scale / rendered.scale;
+    if ((k > 2 || k < 0.5) && !refreshing) startRefresh();
+    settleTimer = setTimeout(startRefresh, SETTLE_MS);
+  }
+  /** Redibuja nítidos los lienzos visibles de a uno por fotograma (sin un tirón al parar). */
+  function startRefresh() {
+    clearTimeout(settleTimer);
+    if (refreshing) { refreshing.again = true; return; }
+    snapView(); requestView(); // la vista queda en píxeles enteros (lo que se pinta ahora y lo que se mueva después)
+    refreshing = { queue: paintCanvases().reverse(), again: false }; // de arriba abajo; las imágenes al final
+    requestAnimationFrame(refreshStep);
+  }
+  function refreshStep() {
+    const r = refreshing;
+    if (!r || !rendered) return;
+    const c = r.queue.shift();
+    if (c) paintOne(c);
+    applyXform();
+    if (r.queue.length) { requestAnimationFrame(refreshStep); return; }
+    refreshing = null;
+    const cs = paintCanvases();
+    if (cs.every((x) => x._rv && x._rv.x === view.x && x._rv.y === view.y && x._rv.scale === view.scale)) {
+      rendered = { ...snap(), w: rendered.w, h: rendered.h, zoomed: false }; // todo alineado: se puede volver a desplazar
+      lastFull = performance.now();
+    } else settleTimer = setTimeout(startRefresh, SETTLE_MS); // la vista siguió cambiando: otra pasada al parar
+  }
+
+  function renderLayer(l) {
+    const c = layerCanvases.get(l.id);
+    if (!c) return;
+    const ctx = c.getContext('2d');
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, c.width, c.height);
+    const isLive = live && live.kind === 'draw' && live.layer === l;
+    if (!isLive) { drawStrokes(ctx, l.strokes, view, innerWidth, innerHeight, dpr()); return; }
+
+    // Trazo en curso: capa sin el trazo (caché) + trazo consolidado (lienzo propio,
+    // se rellena de forma incremental) + punta. Se componen con la opacidad del
+    // trazo de una sola vez para que los solapes no se oscurezcan.
+    if (!liveCacheValid) {
+      drawStrokes(ctx, l.strokes, view, innerWidth, innerHeight, dpr());
+      matchSize(liveCache, c);
+      const cc = liveCache.getContext('2d');
+      cc.clearRect(0, 0, liveCache.width, liveCache.height);
+      cc.drawImage(c, 0, 0);
+      matchSize(liveStroke, c);
+      liveStroke.getContext('2d').clearRect(0, 0, liveStroke.width, liveStroke.height);
+      fillLive(liveStroke, live.b.path);
+      liveCacheValid = true;
+    } else {
+      ctx.drawImage(liveCache, 0, 0);
+    }
+    matchSize(liveTmp, c);
+    const tc = liveTmp.getContext('2d');
+    tc.clearRect(0, 0, liveTmp.width, liveTmp.height);
+    tc.drawImage(liveStroke, 0, 0);
+    if (live.tail) fillLive(liveTmp, live.tail);
+    ctx.globalAlpha = live.stroke.opacity;
+    ctx.globalCompositeOperation = live.stroke.tool === 'eraser' ? 'destination-out' : 'source-over';
+    ctx.drawImage(liveTmp, 0, 0);
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+  }
+  function matchSize(dst, src) {
+    if (dst.width !== src.width || dst.height !== src.height) { dst.width = src.width; dst.height = src.height; }
+  }
+  /** Rellena un Path2D del trazo en curso (coordenadas locales) en el lienzo dado, opaco. */
+  function fillLive(canvas, path) {
+    const st = live.stroke, s = view.scale, d = dpr();
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(s * d, 0, 0, s * d, (st.ox * s + view.x) * d, (st.oy * s + view.y) * d);
+    ctx.fillStyle = st.tool === 'eraser' ? '#000' : st.color;
+    ctx.fill(path);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+  }
+
+  function renderBg() {
+    const d = dpr(), W = innerWidth, H = innerHeight;
+    const ctx = bgCanvas.getContext('2d');
+    ctx.setTransform(d, 0, 0, d, 0, 0);
+    ctx.fillStyle = colors.board;
+    ctx.fillRect(0, 0, W, H);
+    if (prefs.bg === 'none') return;
+    const grid = prefs.bg === 'grid';
+    const s = view.scale, target = grid ? 22 : 20;
+    // Rejilla en potencias de 5: el nivel "mayor" de un zoom es el "menor" del siguiente => sin saltos.
+    let sp = Math.pow(5, Math.ceil(Math.log(target / s) / Math.log(5)));
+    if (sp * s < target) sp *= 5;
+    const fade = clamp((sp * s - target) / (target * 4), 0, 1);
+    const i0 = Math.floor(-view.x / s / sp), i1 = Math.ceil((W - view.x) / s / sp);
+    const j0 = Math.floor(-view.y / s / sp), j1 = Math.ceil((H - view.y) / s / sp);
+    const mod5 = (i) => ((i % 5) + 5) % 5;
+    if (grid) {
+      ctx.lineWidth = 1;
+      for (const major of [false, true]) {
+        ctx.globalAlpha = major ? 1 : fade;
+        ctx.strokeStyle = colors.line;
+        ctx.beginPath();
+        for (let i = i0; i <= i1; i++) {
+          if ((mod5(i) === 0) !== major) continue;
+          const x = Math.round(i * sp * s + view.x) + 0.5;
+          ctx.moveTo(x, 0); ctx.lineTo(x, H);
+        }
+        for (let j = j0; j <= j1; j++) {
+          if ((mod5(j) === 0) !== major) continue;
+          const y = Math.round(j * sp * s + view.y) + 0.5;
+          ctx.moveTo(0, y); ctx.lineTo(W, y);
+        }
+        ctx.stroke();
+      }
+    } else {
+      ctx.fillStyle = colors.dot;
+      for (const major of [false, true]) {
+        ctx.globalAlpha = major ? 1 : fade;
+        ctx.beginPath();
+        for (let i = i0; i <= i1; i++) {
+          const x = i * sp * s + view.x, mi = mod5(i) === 0;
+          for (let j = j0; j <= j1; j++) {
+            if ((mi && mod5(j) === 0) !== major) continue;
+            const y = j * sp * s + view.y;
+            ctx.rect(x - 0.9, y - 0.9, 1.8, 1.8);
+          }
+        }
+        ctx.fill();
+      }
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function contentBounds(n, onlyVisible = true) {
+    let b = null;
+    for (const l of n.layers) {
+      if (onlyVisible && !l.visible) continue;
+      for (const st of l.strokes) {
+        if (st.tool === 'eraser' || st._erased || !st.bbox) continue;
+        const s = st.bbox;
+        if (!b) b = s.slice();
+        else { b[0] = Math.min(b[0], s[0]); b[1] = Math.min(b[1], s[1]); b[2] = Math.max(b[2], s[2]); b[3] = Math.max(b[3], s[3]); }
+      }
+    }
+    // notas e imágenes cuentan para encuadrar/exportar, no para las miniaturas de capa
+    if (onlyVisible) {
+      for (const im of n.images) {
+        if (!im.visible) continue;
+        const s = [im.x, im.y, im.x + im.w, im.y + im.h];
+        if (!b) b = s;
+        else { b[0] = Math.min(b[0], s[0]); b[1] = Math.min(b[1], s[1]); b[2] = Math.max(b[2], s[2]); b[3] = Math.max(b[3], s[3]); }
+      }
+      for (const t of n.texts) {
+        if (!t.visible || t._placing || !t.w) continue;
+        const s = [t.x, t.y, t.x + t.w, t.y + t.h];
+        for (const p of t.ptrs || []) { s[0] = Math.min(s[0], p.x); s[1] = Math.min(s[1], p.y); s[2] = Math.max(s[2], p.x); s[3] = Math.max(s[3], p.y); }
+        if (!b) b = s;
+        else { b[0] = Math.min(b[0], s[0]); b[1] = Math.min(b[1], s[1]); b[2] = Math.max(b[2], s[2]); b[3] = Math.max(b[3], s[3]); }
+      }
+    }
+    return b;
+  }
+  /*
+   * Dibuja las imágenes recortando a la parte visible: así funciona con cualquier zoom
+   * (una imagen ampliada un millón de veces solo copia el trocito que se ve).
+   */
+  const imgCache = new Map(); // id -> { bmp } | { loading: Promise } | { missing: true }
+  function drawImages(ctx, images, v, W, H, d) {
+    const s = v.scale;
+    for (const im of images) {
+      if (!im.visible || im.opacity <= 0) continue;
+      const c = imgCache.get(im.id);
+      if (!c || !c.bmp) { if (!c) loadImage(im.id); continue; }
+      const X = im.x * s + v.x, Y = im.y * s + v.y, Wd = im.w * s, Hd = im.h * s;
+      const x0 = Math.max(X, 0), y0 = Math.max(Y, 0), x1 = Math.min(X + Wd, W), y1 = Math.min(Y + Hd, H);
+      if (x1 <= x0 || y1 <= y0) continue;
+      const bw = c.bmp.width, bh = c.bmp.height;
+      const sx = ((x0 - X) / Wd) * bw, sy = ((y0 - Y) / Hd) * bh, sw = ((x1 - x0) / Wd) * bw, sh = ((y1 - y0) / Hd) * bh;
+      ctx.globalAlpha = im.opacity;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(c.bmp, sx, sy, sw, sh, x0 * d, y0 * d, (x1 - x0) * d, (y1 - y0) * d);
+    }
+    ctx.globalAlpha = 1;
+  }
+  function renderImages() {
+    const ctx = imgCanvas.getContext('2d');
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, imgCanvas.width, imgCanvas.height);
+    if (note.images.length) drawImages(ctx, note.images, view, innerWidth, innerHeight, dpr());
+  }
+  /** Decodifica una imagen (también SVG, que createImageBitmap no siempre acepta). */
+  async function decodeImage(blob) {
+    try { return await createImageBitmap(blob); } catch { /* probar con <img> */ }
+    const url = URL.createObjectURL(blob);
+    try {
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      return await createImageBitmap(img, { resizeWidth: img.naturalWidth || 1024, resizeHeight: img.naturalHeight || 1024 });
+    } finally { URL.revokeObjectURL(url); }
+  }
+  function loadImage(id) {
+    const c = imgCache.get(id);
+    if (c) return c.loading || Promise.resolve();
+    const loading = Store.getAudio(id).then(async (rec) => {
+      if (!rec || !rec.blob) throw new Error('sin archivo');
+      imgCache.set(id, { bmp: await decodeImage(rec.blob) });
+      if (note && note.images.some((im) => im.id === id)) note.thumb = null; // rehacer la miniatura con la imagen
+      requestRender();
+      if (layersOpen) renderLayersPanel();
+    }).catch((e) => { console.warn('imagen', id, e); imgCache.set(id, { missing: true }); });
+    imgCache.set(id, { loading });
+    return loading;
+  }
+  const loadAllImages = (n) => Promise.all(n.images.map((im) => loadImage(im.id)));
+
+  function fitView(b, W, H, margin) {
+    const bw = Math.max(b[2] - b[0], 1e-300), bh = Math.max(b[3] - b[1], 1e-300);
+    const s = clamp(Math.min((W - 2 * margin) / bw, (H - 2 * margin) / bh), MIN_SCALE, MAX_SCALE);
+    return { scale: s, x: W / 2 - ((b[0] + b[2]) / 2) * s, y: H / 2 - ((b[1] + b[3]) / 2) * s };
+  }
+  /** Compone la nota entera (capas visibles) en ctx con la vista dada. */
+  function composeNote(n, ctx, v, W, H, bg, layerFilter) {
+    if (bg) { ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H); }
+    if (!layerFilter) drawImages(ctx, n.images, v, W, H, 1);
+    const tmp = document.createElement('canvas');
+    tmp.width = W; tmp.height = H;
+    const tc = tmp.getContext('2d');
+    for (const l of n.layers) {
+      if (layerFilter ? !layerFilter(l) : !l.visible) continue;
+      tc.setTransform(1, 0, 0, 1, 0, 0);
+      tc.clearRect(0, 0, W, H);
+      drawStrokes(tc, l.strokes, v, W, H, 1);
+      ctx.globalAlpha = l.opacity;
+      ctx.drawImage(tmp, 0, 0);
+      ctx.globalAlpha = 1;
+    }
+    if (!layerFilter) drawTexts(ctx, n.texts, v);
+  }
+  function makeThumb(n) {
+    const W = 192, H = 132;
+    const c = document.createElement('canvas');
+    c.width = W; c.height = H;
+    const ctx = c.getContext('2d');
+    const b = contentBounds(n);
+    if (!b) { ctx.fillStyle = colors.board; ctx.fillRect(0, 0, W, H); }
+    else composeNote(n, ctx, fitView(b, W, H, 10), W, H, colors.board);
+    return c.toDataURL('image/webp', 0.8);
+  }
+
+  /* ============================ vista / zoom ============================ */
+  function zoomAt(sx, sy, f) {
+    const ns = clamp(view.scale * f, MIN_SCALE, MAX_SCALE);
+    const k = ns / view.scale;
+    view.x = sx - (sx - view.x) * k;
+    view.y = sy - (sy - view.y) * k;
+    view.scale = ns;
+    requestView();
+    scheduleSave(false);
+  }
+  function setView(v) { view.x = v.x; view.y = v.y; view.scale = v.scale; requestView(); scheduleSave(false); }
+  /** Al mover sin zoom, la vista cae en píxeles enteros de la pantalla: lo desplazado queda nítido. */
+  function snapView() { const d = dpr(); view.x = Math.round(view.x * d) / d; view.y = Math.round(view.y * d) / d; }
+  function fitContent() {
+    const b = contentBounds(note);
+    if (!b) { resetZoom(); return; }
+    setView(fitView(b, innerWidth, innerHeight, 90));
+  }
+  function resetZoom() { zoomAt(innerWidth / 2, innerHeight / 2, 1 / view.scale); }
+  function fmtZoom(s) {
+    const p = s * 100;
+    if (p >= 1e5 || p < 0.01) return p.toExponential(1).replace('e+', 'e') + '%';
+    if (p >= 10) return Math.round(p) + '%';
+    if (p >= 1) return p.toFixed(1).replace(/\.0$/, '') + '%';
+    return p.toPrecision(2) + '%';
+  }
+  const screenToWorld = (x, y) => ({ x: (x - view.x) / view.scale, y: (y - view.y) / view.scale });
+
+  /* ============================ entrada: lápiz / ratón / táctil ============================ */
+  let live = null;           // gesto en curso
+  let panKey = false;        // atajo "mover la pizarra" mantenido (Espacio por defecto)
+  let swallowDown = false;   // el clic que cierra un menú no dibuja
+  const touches = new Map();
+
+  // cuánto sigue el trazo al lápiz en cada punto [lápiz, pincel]: menos = más suavizado
+  const SMOOTH = { low: [0.82, 0.72], mid: [0.62, 0.5], high: [0.4, 0.32] };
+
+  function pressureOf(e) {
+    if (e.pointerType === 'pen') return e.pressure > 0 ? e.pressure : 0.02;
+    return 1; // ratón: trazo completo
+  }
+
+  board.addEventListener('pointerdown', (e) => {
+    if (swallowDown) { swallowDown = false; return; }
+    if (e.pointerType === 'touch') { touchDown(e); return; }
+    if (live) return;
+    board.setPointerCapture(e.pointerId);
+    // botón lateral del lápiz (llega como botón derecho)
+    if (e.pointerType === 'pen' && e.button === 2 && prefs.penSide === 'eraser' && !panKey) { startStroke(e, 'eraser'); return; }
+    if (e.pointerType === 'pen' && e.button === 2 && prefs.penSide === 'zoom') { wheelFromPen(e); return; }
+    if (e.button === 1 || e.button === 2 || panKey) {
+      live = { kind: 'pan', id: e.pointerId, x: e.clientX, y: e.clientY };
+      board.classList.add('panning');
+      cursorEl.hidden = true;
+      return;
+    }
+    if (e.button !== 0 && e.button !== 5) return;
+    const eraserEnd = e.button === 5 || (e.buttons & 32);
+    startStroke(e, eraserEnd ? 'eraser' : prefs.tool);
+  });
+
+  board.addEventListener('pointermove', (e) => {
+    if (e.pointerType === 'touch') { touchMove(e); return; }
+    const sideEraser = (e.buttons & 32) || (e.pointerType === 'pen' && (e.buttons & 2) && prefs.penSide === 'eraser');
+    if (!live || live.kind !== 'pan') moveCursor(e.clientX, e.clientY, sideEraser ? 'eraser' : null);
+    if (!live || e.pointerId !== live.id) return;
+    if (live.kind === 'pan') {
+      view.x += e.clientX - live.x; view.y += e.clientY - live.y;
+      live.x = e.clientX; live.y = e.clientY;
+      snapView(); requestView(); scheduleSave(false);
+      return;
+    }
+    const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
+    const list = evs.length ? evs : [e];
+    if (live.kind === 'draw') {
+      for (const ev of list) addPoint(ev);
+      advanceLive();
+    } else if (live.kind === 'erase') {
+      for (const ev of list) eraseTo(ev);
+    }
+  });
+
+  const endPointer = (e) => {
+    if (e.pointerType === 'touch') { touchUp(e); return; }
+    if (!live || e.pointerId !== live.id) return;
+    if (live.kind === 'pan') { board.classList.remove('panning'); live = null; moveCursor(e.clientX, e.clientY); return; }
+    if (live.kind === 'draw') finishStroke(e);
+    else if (live.kind === 'erase') finishErase();
+  };
+  board.addEventListener('pointerup', endPointer);
+  board.addEventListener('pointercancel', endPointer);
+  board.addEventListener('pointerleave', (e) => { if (e.pointerType !== 'touch' && !live) cursorEl.hidden = true; });
+  board.addEventListener('contextmenu', (e) => e.preventDefault());
+  const onWheel = (e) => {
+    e.preventDefault();
+    const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? innerHeight : 1;
+    const dy = e.deltaY * unit;
+    if (e.shiftKey && !e.ctrlKey) { view.x -= dy; view.y -= e.deltaX * unit; snapView(); requestView(); scheduleSave(false); return; }
+    zoomAt(e.clientX, e.clientY, Math.exp(-dy * (e.ctrlKey ? 0.01 : 0.0015)));
+  };
+  board.addEventListener('wheel', onWheel, { passive: false });
+  $('#texts').addEventListener('wheel', onWheel, { passive: false }); // zoom también sobre las notas
+
+  /* ---- táctil: 1 dedo mueve, 2 dedos zoom ---- */
+  function touchCentroid() {
+    let cx = 0, cy = 0;
+    for (const p of touches.values()) { cx += p.x; cy += p.y; }
+    cx /= touches.size; cy /= touches.size;
+    let d = 0;
+    if (touches.size >= 2) { const [a, b] = touches.values(); d = Math.hypot(a.x - b.x, a.y - b.y); }
+    return { cx, cy, d };
+  }
+  function touchDown(e) {
+    if (live && live.kind !== 'pan') return; // palma mientras se dibuja con lápiz
+    board.setPointerCapture(e.pointerId);
+    touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  }
+  function touchMove(e) {
+    const p = touches.get(e.pointerId);
+    if (!p) return;
+    const a = touchCentroid();
+    p.x = e.clientX; p.y = e.clientY;
+    const b = touchCentroid();
+    view.x += b.cx - a.cx; view.y += b.cy - a.cy;
+    if (touches.size >= 2 && a.d > 0) zoomAt(b.cx, b.cy, b.d / a.d);
+    else { snapView(); requestView(); scheduleSave(false); }
+  }
+  function touchUp(e) { touches.delete(e.pointerId); }
+
+  /* ---- dibujo ---- */
+  function startStroke(e, toolName) {
+    // los lienzos deben estar pintados exactamente con la vista actual antes de dibujar
+    if (!renderedIsView()) { contentDirty = true; needAll = true; flush(); }
+    const layer = activeLayer();
+    if (!layer.visible) { layer.visible = true; syncLayerCanvases(); renderLayersPanel(); requestRender(); }
+    const t = prefs.tools[toolName];
+    const w = screenToWorld(e.clientX, e.clientY);
+    if (toolName === 'eraser' && t.mode === 'stroke') {
+      live = { kind: 'erase', id: e.pointerId, layer, erased: [], last: w, re: t.size / 2 / view.scale };
+      eraseTo(e);
+      return;
+    }
+    const stroke = {
+      id: uid(), tool: toolName,
+      color: toolName === 'eraser' ? '#000000' : t.color,
+      opacity: t.opacity, size: t.size / view.scale, pts: [],
+    };
+    live = { kind: 'draw', id: e.pointerId, layer, stroke, sm: null, b: newBuilder(), tail: null };
+    liveCacheValid = false;
+    addPoint(e);
+    advanceLive();
+  }
+  function addPoint(e) {
+    const w = screenToWorld(e.clientX, e.clientY);
+    const p = pressureOf(e);
+    const st = live.stroke;
+    let sm = live.sm;
+    if (!sm) {
+      sm = live.sm = { x: w.x, y: w.y, p };
+      st.ox = w.x; st.oy = w.y;
+    } else {
+      const k = (SMOOTH[prefs.smooth] || SMOOTH.mid)[st.tool === 'brush' ? 1 : 0]; // estabilizador
+      sm.x += (w.x - sm.x) * k; sm.y += (w.y - sm.y) * k; sm.p += (p - sm.p) * 0.35;
+    }
+    st.pts.push(sm.x, sm.y, sm.p);
+    builderPush(st, live.b, sm.x, sm.y, sm.p, false);
+    live.lastRaw = w;
+  }
+  /** Consolida lo que ya no cambia del trazo en curso y pide redibujar solo esa capa. */
+  function advanceLive() {
+    const { fresh, tail } = builderAdvance(live.b);
+    live.tail = tail;
+    // lo recién consolidado se pinta una sola vez; si la caché no es válida, se repintará entero
+    if (fresh && liveCacheValid) fillLive(liveStroke, fresh);
+    requestLayer(live.layer);
+  }
+  function finishStroke() {
+    const { stroke, layer } = live;
+    const pts = stroke.pts;
+    // terminar exactamente donde se levantó el lápiz
+    if (live.lastRaw && pts.length >= 3) {
+      const lx = pts[pts.length - 3], ly = pts[pts.length - 2];
+      if (lx !== live.lastRaw.x || ly !== live.lastRaw.y) pts.push(live.lastRaw.x, live.lastRaw.y, pts[pts.length - 1]);
+    }
+    live = null;
+    liveCacheValid = false;
+    if (!pts.length) return;
+    buildStroke(stroke, true);
+    const index = layer.strokes.length;
+    layer.strokes.push(stroke);
+    pushHistory({ type: 'add', layer, stroke, index });
+    requestLayer(layer);
+    scheduleSave(true);
+  }
+
+  /* ---- borrador de trazos ---- */
+  function eraseTo(e) {
+    const w = screenToWorld(e.clientX, e.clientY);
+    const a = live.last;
+    let hit = false;
+    for (const st of live.layer.strokes) {
+      if (st._erased || st.tool === 'eraser') continue;
+      if (strokeHit(st, a.x, a.y, w.x, w.y, live.re)) { st._erased = true; live.erased.push(st); hit = true; }
+    }
+    live.last = w;
+    if (hit) requestLayer(live.layer);
+  }
+  function finishErase() {
+    const { layer, erased } = live;
+    live = null;
+    if (!erased.length) return;
+    const items = erased.map((st) => ({ stroke: st, index: layer.strokes.indexOf(st) })).sort((a, b) => a.index - b.index);
+    layer.strokes = layer.strokes.filter((st) => !st._erased);
+    for (const it of items) delete it.stroke._erased;
+    pushHistory({ type: 'erase', layer, items });
+    requestLayer(layer);
+    scheduleSave(true);
+  }
+
+  /* ---- cursor ---- */
+  function moveCursor(x, y, forceTool) {
+    const t = forceTool || prefs.tool;
+    const size = Math.max(prefs.tools[t].size, 5);
+    cursorEl.style.width = cursorEl.style.height = size + 'px';
+    cursorEl.style.transform = `translate(${x - size / 2}px, ${y - size / 2}px)`;
+    cursorEl.classList.toggle('eraser', t === 'eraser');
+    cursorEl.hidden = panKey;
+  }
+
+  /* ============================ deshacer / rehacer ============================ */
+  function pushHistory(a) {
+    history.undo.push(a);
+    if (history.undo.length > 300) history.undo.shift();
+    history.redo.length = 0;
+    updateUndoButtons();
+  }
+  function removeFrom(arr, item) { const i = arr.indexOf(item); if (i >= 0) arr.splice(i, 1); }
+  function detachLayer(layer) {
+    const i = note.layers.indexOf(layer);
+    if (i < 0) return;
+    note.layers.splice(i, 1);
+    if (note.activeLayerId === layer.id) note.activeLayerId = note.layers[Math.max(0, i - 1)].id;
+  }
+  function applyAction(a, forward) {
+    switch (a.type) {
+      case 'add':
+        if (forward) a.layer.strokes.splice(Math.min(a.index, a.layer.strokes.length), 0, a.stroke);
+        else removeFrom(a.layer.strokes, a.stroke);
+        break;
+      case 'erase':
+        if (forward) for (const it of a.items) removeFrom(a.layer.strokes, it.stroke);
+        else for (const it of a.items) a.layer.strokes.splice(Math.min(it.index, a.layer.strokes.length), 0, it.stroke);
+        break;
+      case 'clear':
+        a.layer.strokes = forward ? [] : a.strokes.slice();
+        break;
+      case 'addLayer':
+      case 'deleteLayer': {
+        const insert = (a.type === 'addLayer') === forward;
+        if (insert) { note.layers.splice(Math.min(a.index, note.layers.length), 0, a.layer); note.activeLayerId = a.layer.id; }
+        else detachLayer(a.layer);
+        break;
+      }
+      case 'moveLayer': {
+        const [from, to] = forward ? [a.from, a.to] : [a.to, a.from];
+        note.layers.splice(from, 1);
+        note.layers.splice(to, 0, a.layer);
+        break;
+      }
+      case 'addText':
+      case 'delText': {
+        const insert = (a.type === 'addText') === forward;
+        if (insert) note.texts.splice(Math.min(a.index, note.texts.length), 0, a.t);
+        else { removeFrom(note.texts, a.t); if (selectedText === a.t) selectedText = null; }
+        break;
+      }
+      case 'moveText': {
+        const p = forward ? a.to : a.from;
+        a.t.x = p.x; a.t.y = p.y;
+        break;
+      }
+      case 'editText':
+        a.t.text = forward ? a.after : a.before;
+        break;
+      case 'textState':
+        applyTextState(a.t, forward ? a.after : a.before);
+        break;
+      case 'addImage':
+      case 'delImage': {
+        const insert = (a.type === 'addImage') === forward;
+        if (insert) note.images.splice(Math.min(a.index, note.images.length), 0, a.im);
+        else { removeFrom(note.images, a.im); if (selectedImage === a.im) selectImage(null); }
+        break;
+      }
+      case 'imgState':
+        Object.assign(a.im, forward ? a.after : a.before);
+        if (selectedImage === a.im) syncImgBar();
+        break;
+    }
+  }
+  function undo() {
+    if (live || placing || aiming || resizeDrag || tipDrag || imgDrag) return;
+    const a = history.undo.pop();
+    if (!a) return;
+    applyAction(a, false);
+    history.redo.push(a);
+    afterHistory();
+  }
+  function redo() {
+    if (live || placing || aiming || resizeDrag || tipDrag || imgDrag) return;
+    const a = history.redo.pop();
+    if (!a) return;
+    applyAction(a, true);
+    history.undo.push(a);
+    afterHistory();
+  }
+  function afterHistory() {
+    syncLayerCanvases();
+    renderTexts();
+    renderLayersPanel();
+    requestRender();
+    scheduleSave(true);
+    updateUndoButtons();
+  }
+
+  /* ============================ barra de herramientas ============================ */
+  let holdTimer = 0, press = null;
+  function buildToolbar() {
+    toolbar.innerHTML = Object.entries(TOOL_INFO).map(([t, info]) =>
+      `<button class="tbtn" data-tool="${t}" title="${info.label}${keyHint('tool.' + t)} — mantén pulsado para opciones">${icon(t)}<span class="hold"></span>${t !== 'eraser' ? '<span class="dot"></span>' : ''}</button>`,
+    ).join('') +
+      '<div class="tsep"></div>' +
+      `<button class="tbtn" data-act="image" title="Agregar imagen (lienzo o referencia)${keyHint('image.add')}">${icon('image')}</button>` +
+      `<button class="tbtn" data-act="record" title="">${icon('mic')}</button>` +
+      `<button class="tbtn" data-act="dictate" title="">${icon('transcribe')}</button>` +
+      '<div class="tsep"></div>' +
+      `<button class="tbtn" data-act="undo" title="Deshacer${keyHint('edit.undo')}">${icon('undo')}</button>` +
+      `<button class="tbtn" data-act="redo" title="Rehacer${keyHint('edit.redo')}">${icon('redo')}</button>`;
+
+    for (const btn of toolbar.querySelectorAll('[data-tool]')) {
+      const t = btn.dataset.tool;
+      btn.addEventListener('pointerdown', (e) => {
+        if (e.button === 2) return;
+        press = { t, wasActive: prefs.tool === t, flyoutWasOpen: flyoutTool === t, otherFlyout: flyoutTool && flyoutTool !== t };
+        selectTool(t);
+        clearTimeout(holdTimer);
+        holdTimer = setTimeout(() => { holdTimer = 0; openFlyout(t); }, HOLD_MS);
+      });
+      btn.addEventListener('pointerup', () => {
+        if (!holdTimer || !press) return;
+        clearTimeout(holdTimer); holdTimer = 0;
+        if (press.flyoutWasOpen) closeFlyout();
+        else if (press.wasActive || press.otherFlyout) openFlyout(t);
+        press = null;
+      });
+      btn.addEventListener('pointerleave', () => { if (holdTimer) { clearTimeout(holdTimer); holdTimer = 0; } });
+      btn.addEventListener('contextmenu', (e) => { e.preventDefault(); selectTool(t); openFlyout(t); });
+    }
+    toolbar.querySelector('[data-act="image"]').addEventListener('click', pickImage);
+    bindHoldButton(toolbar.querySelector('[data-act="record"]'), 'record');
+    bindHoldButton(toolbar.querySelector('[data-act="dictate"]'), 'dictate');
+    toolbar.querySelector('[data-act="undo"]').addEventListener('click', undo);
+    toolbar.querySelector('[data-act="redo"]').addEventListener('click', redo);
+    updateToolbar();
+    updateVoiceButton();
+  }
+  function updateToolbar() {
+    for (const btn of toolbar.querySelectorAll('[data-tool]')) {
+      const t = btn.dataset.tool;
+      btn.classList.toggle('active', t === prefs.tool);
+      const dot = btn.querySelector('.dot');
+      if (dot) { dot.style.background = prefs.tools[t].color; dot.style.opacity = Math.max(0.25, prefs.tools[t].opacity); }
+    }
+  }
+  function updateUndoButtons() {
+    toolbar.querySelector('[data-act="undo"]').disabled = !history.undo.length;
+    toolbar.querySelector('[data-act="redo"]').disabled = !history.redo.length;
+  }
+  let prevTool = null;
+  function selectTool(t) {
+    if (t !== prefs.tool) prevTool = prefs.tool;
+    prefs.tool = t;
+    savePrefs();
+    updateToolbar();
+  }
+
+  /* ---- submenú (color, opacidad, diámetro) ---- */
+  let flyoutTool = null;
+  const sizeToRange = (s) => Math.round((Math.log(s / SIZE_MIN) / Math.log(SIZE_MAX / SIZE_MIN)) * 1000);
+  const rangeToSize = (v) => {
+    const s = SIZE_MIN * Math.pow(SIZE_MAX / SIZE_MIN, v / 1000);
+    return s < 10 ? Math.round(s * 2) / 2 : Math.round(s);
+  };
+  function setRangeFill(r) { r.style.setProperty('--p', ((r.value - r.min) / (r.max - r.min)) * 100 + '%'); }
+
+  function openFlyout(t) {
+    flyoutTool = t;
+    const s = prefs.tools[t];
+    const isEraser = t === 'eraser';
+    flyout.innerHTML = `
+      <div class="fly-head"><span>${TOOL_INFO[t].label}</span></div>
+      <canvas class="fly-preview"></canvas>
+      ${isEraser ? `
+        <div class="fly-label">Modo</div>
+        <div class="seg" data-k="mode">
+          <button data-v="stroke">Trazos completos</button><button data-v="area">Área</button>
+        </div>
+        <div class="hint"></div>` : `
+        <div class="fly-label">Color</div>
+        <div class="swatches">
+          ${PALETTE.map((c) => `<button class="sw" data-c="${c}" style="--c:${c}" title="${c}"></button>`).join('')}
+          <label class="sw custom" title="Color personalizado"><input type="color" value="${s.color}"></label>
+        </div>`}
+      <div class="fly-row"><span class="fly-label">Diámetro</span><span class="val" data-out="size"></span></div>
+      <input type="range" class="range" data-k="size" min="0" max="1000">
+      <div class="op-wrap">
+        <div class="fly-row"><span class="fly-label">${isEraser ? 'Fuerza' : 'Opacidad'}</span><span class="val" data-out="opacity"></span></div>
+        <input type="range" class="range" data-k="opacity" min="5" max="100">
+      </div>`;
+    const sizeR = flyout.querySelector('[data-k="size"]');
+    const opR = flyout.querySelector('[data-k="opacity"]');
+    sizeR.value = sizeToRange(s.size);
+    opR.value = Math.round(s.opacity * 100);
+    sizeR.addEventListener('input', () => { s.size = rangeToSize(+sizeR.value); changed(); });
+    opR.addEventListener('input', () => { s.opacity = +opR.value / 100; changed(); });
+    for (const b of flyout.querySelectorAll('.sw[data-c]')) b.addEventListener('click', () => { s.color = b.dataset.c; changed(); });
+    const custom = flyout.querySelector('.sw.custom input');
+    if (custom) custom.addEventListener('input', () => { s.color = custom.value; changed(); });
+    for (const b of flyout.querySelectorAll('.seg[data-k="mode"] button')) b.addEventListener('click', () => { s.mode = b.dataset.v; changed(); });
+
+    function changed() { savePrefs(); updateToolbar(); refreshFlyout(); }
+    flyout.hidden = false;
+    refreshFlyout();
+    positionFlyout(t);
+  }
+  function refreshFlyout() {
+    const t = flyoutTool;
+    if (!t) return;
+    const s = prefs.tools[t];
+    flyout.querySelector('[data-out="size"]').textContent = s.size + ' px';
+    flyout.querySelector('[data-out="opacity"]').textContent = Math.round(s.opacity * 100) + '%';
+    for (const r of flyout.querySelectorAll('.range')) setRangeFill(r);
+    for (const b of flyout.querySelectorAll('.sw[data-c]')) b.classList.toggle('on', b.dataset.c.toLowerCase() === String(s.color).toLowerCase());
+    const custom = flyout.querySelector('.sw.custom');
+    if (custom) {
+      const inPalette = PALETTE.some((c) => c.toLowerCase() === String(s.color).toLowerCase());
+      custom.classList.toggle('on', !inPalette);
+      if (!inPalette) custom.style.background = s.color;
+      else custom.style.background = '';
+    }
+    if (t === 'eraser') {
+      for (const b of flyout.querySelectorAll('.seg[data-k="mode"] button')) b.classList.toggle('on', b.dataset.v === s.mode);
+      flyout.querySelector('.hint').textContent = s.mode === 'stroke'
+        ? 'Toca una línea para borrarla entera.'
+        : 'Borra como una goma, solo donde pasas.';
+      flyout.querySelector('.op-wrap').hidden = s.mode === 'stroke';
+    }
+    drawPreview();
+  }
+  function positionFlyout(t) {
+    const btn = toolbar.querySelector(`[data-tool="${t}"]`);
+    const tr = toolbar.getBoundingClientRect(), br = btn.getBoundingClientRect();
+    flyout.style.left = tr.right + 10 + 'px';
+    const h = flyout.offsetHeight;
+    flyout.style.top = clamp(br.top + br.height / 2 - h / 2, 10, innerHeight - h - 10) + 'px';
+  }
+  function closeFlyout() { flyoutTool = null; flyout.hidden = true; }
+
+  function drawPreview() {
+    const c = flyout.querySelector('.fly-preview');
+    if (!c) return;
+    const d = dpr(), W = c.clientWidth || 218, H = c.clientHeight || 64;
+    c.width = W * d; c.height = H * d;
+    const ctx = c.getContext('2d');
+    const t = flyoutTool, s = prefs.tools[t];
+    const v = { x: 0, y: 0, scale: 1 };
+    if (t === 'eraser') {
+      // trazo de muestra + goma encima
+      const sample = { id: 'p', tool: 'pen', color: getComputedStyle(document.documentElement).getPropertyValue('--muted').trim(), opacity: 1, size: 5, pts: [] };
+      for (let i = 0; i <= 40; i++) { const k = i / 40; sample.pts.push(18 + k * (W - 36), H / 2 + Math.sin(k * TAU * 1.5) * 14, 1); }
+      buildStroke(sample, true);
+      const er = { id: 'e', tool: 'eraser', color: '#000', opacity: s.mode === 'stroke' ? 1 : s.opacity, size: Math.min(s.size, H - 12), pts: [] };
+      for (let i = 0; i <= 10; i++) er.pts.push(W / 2 + 6 * Math.sin(i), 4 + (i / 10) * (H - 8), 1);
+      buildStroke(er, true);
+      drawStrokes(ctx, s.mode === 'stroke' ? [] : [sample, er], v, W, H, d);
+      if (s.mode === 'stroke') {
+        // modo trazos: la línea se muestra "fantasma"
+        ctx.globalAlpha = 0.25; drawStrokes(ctx, [sample], v, W, H, d); ctx.globalAlpha = 1;
+      }
+      return;
+    }
+    const size = Math.min(s.size, H - 14);
+    const st = { id: 'p', tool: t, color: s.color, opacity: s.opacity, size, pts: [] };
+    const N = 60;
+    for (let i = 0; i <= N; i++) {
+      const k = i / N;
+      st.pts.push(16 + size / 2 + k * (W - 32 - size), H / 2 + Math.sin(k * TAU) * (H / 2 - size / 2 - 6) * 0.8, Math.pow(Math.sin(Math.PI * clamp(k * 1.05, 0, 1)), 0.6) * 0.85 + 0.15);
+    }
+    buildStroke(st, true);
+    drawStrokes(ctx, [st], v, W, H, d);
+  }
+
+  /* ============================ notas de texto ============================ */
+  /*
+   * Cada nota de texto vive en el mundo: x, y (esquina superior izquierda), fs
+   * (tamaño de letra) y mw (ancho máximo) en unidades de mundo, así escala con el
+   * zoom igual que el dibujo. w y h se miden del DOM y se usan para límites,
+   * miniaturas y exportación.
+   */
+  const textsEl = $('#texts');
+  const textEls = new Map();
+  let selectedText = null;
+  let placing = null;        // nota recién dictada que sigue al puntero hasta colocarla
+  let textDrag = null;
+  const lastPointer = { x: innerWidth / 2, y: innerHeight / 2 };
+  const TEXT_FS = 20, TEXT_MW = 320; // px de pantalla al crearla
+
+  const isAudio = (t) => t.kind === 'audio';
+  const fmtDur = (s) => { s = Math.max(0, Math.round(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+  const AUDIO_BARS = 24;
+
+  /*
+   * Controles de cada nota: en las esquinas, un arco para redimensionar (sigue la curva);
+   * en el centro de cada lado, un punto rojo que crea una flecha hacia el dibujo desde ahí.
+   */
+  const CORNERS = ['tl', 'tr', 'bl', 'br'];
+  const SIDES = ['t', 'r', 'b', 'l'];
+  const SIDE_NORMAL = { t: [0, -1], r: [1, 0], b: [0, 1], l: [-1, 0] };
+  const handlesHtml = () => `<div class="tn-h">${
+    CORNERS.map((c) => `<i class="tn-rz" data-c="${c}" title="Arrastra para cambiar el tamaño"></i>`).join('')}${
+    SIDES.map((c) => `<i class="tn-pt" data-c="${c}" title="Señalar un punto del dibujo"></i>`).join('')}</div>`;
+  /** Las flechas antiguas salían de las esquinas: pasan al lado que mejor mira hacia su punta. */
+  function sideFor(t, p, taken) {
+    const w = t.w || t.mw, h = t.h || t.fs * 2;
+    const dx = p.x - (t.x + w / 2), dy = p.y - (t.y + h / 2);
+    return SIDES.filter((c) => !taken.has(c))
+      .sort((a, b) => (SIDE_NORMAL[b][0] * dx + SIDE_NORMAL[b][1] * dy) - (SIDE_NORMAL[a][0] * dx + SIDE_NORMAL[a][1] * dy))[0];
+  }
+  function migratePtrs(t, ptrs) {
+    const out = [], taken = new Set();
+    for (const p of ptrs) {
+      if (!isFinite(p.x) || !isFinite(p.y)) continue;
+      const c = SIDES.includes(p.c) && !taken.has(p.c) ? p.c : sideFor(t, p, taken);
+      if (!c) continue;
+      taken.add(c);
+      out.push({ c, x: p.x, y: p.y });
+    }
+    return out;
+  }
+
+  function makeTextEl(t) {
+    const el = document.createElement('div');
+    el.className = 'tnote';
+    el.dataset.id = t.id;
+    if (isAudio(t)) {
+      el.classList.add('anote');
+      const peaks = t.peaks && t.peaks.length ? t.peaks : Array(AUDIO_BARS).fill(3);
+      el.innerHTML = `
+        <div class="tn-bar"><div class="panel">
+          <button class="ibtn del" data-a="del" title="Eliminar nota de voz">${icon('trash')}</button>
+        </div></div>
+        <button class="an-play" data-a="play" title="Reproducir">${icon('play')}</button>
+        <div class="an-wave">${peaks.map((p) => `<i style="height:${Math.round(clamp(p, 1, 10) * 10)}%"></i>`).join('')}</div>
+        <span class="an-time">${fmtDur(t.dur)}</span>${handlesHtml()}`;
+      el._measure = true;
+      return el;
+    }
+    el.innerHTML = `
+      <div class="tn-bar"><div class="panel">
+        <button class="ibtn" data-a="dict" title="Dictar más texto">${icon('transcribe')}</button>
+        <button class="ibtn" data-a="edit" title="Editar con teclado">${icon('edit')}</button>
+        <button class="ibtn tsz" data-a="smaller" title="Letra más pequeña">A<small>−</small></button>
+        <button class="ibtn tsz" data-a="bigger" title="Letra más grande">A<small>+</small></button>
+        <button class="ibtn del" data-a="del" title="Eliminar nota">${icon('trash')}</button>
+      </div></div>
+      <div class="tn-text"></div>${handlesHtml()}`;
+    return el;
+  }
+
+  /* ---- estado editable de una nota (para deshacer tamaño y punteros) ---- */
+  const textState = (t) => ({ x: t.x, y: t.y, fs: t.fs, mw: t.mw, bw: t.bw || 0, bh: t.bh || 0, ptrs: (t.ptrs || []).map((p) => ({ ...p })) });
+  function applyTextState(t, st) {
+    Object.assign(t, st, { ptrs: st.ptrs.map((p) => ({ ...p })) });
+    const el = textEls.get(t.id);
+    if (el) el._measure = true;
+  }
+  /** Registra en el historial el cambio desde `before` (si lo hubo). */
+  function commitTextState(t, before) {
+    const after = textState(t);
+    if (JSON.stringify(after) === JSON.stringify(before)) return;
+    pushHistory({ type: 'textState', t, before, after });
+    scheduleSave(true);
+  }
+  /** Centro del lado c en coordenadas de mundo, y hacia dónde mira ese lado: de ahí sale la flecha. */
+  function anchorPoint(t, c) {
+    const w = t.w || t.mw, h = t.h || t.fs * 2, [nx, ny] = SIDE_NORMAL[c];
+    return { x: t.x + w / 2 + (nx * w) / 2, y: t.y + h / 2 + (ny * h) / 2, nx, ny };
+  }
+  function scaleText(t, f) {
+    const before = textState(t);
+    const fs = clamp(t.fs * f, t.fs * 0.2, t.fs * 5);
+    const k = fs / t.fs;
+    t.fs = fs; t.mw *= k;
+    if (t.bw) { t.bw *= k; t.bh *= k; }
+    textEls.get(t.id)._measure = true;
+    renderTexts();
+    commitTextState(t, before);
+  }
+  function renderTexts() {
+    if (!note) return;
+    const ids = new Set();
+    for (const t of note.texts) {
+      ids.add(t.id);
+      let el = textEls.get(t.id);
+      if (!el) { el = makeTextEl(t); textEls.set(t.id, el); textsEl.appendChild(el); }
+      if (!isAudio(t) && el._text !== t.text && !el.classList.contains('editing')) {
+        el.querySelector('.tn-text').textContent = t.text;
+        el._text = t.text;
+        el._measure = true;
+      }
+      el.classList.toggle('placing', !!t._placing);
+      el.classList.toggle('selected', t === selectedText);
+      for (const pt of el.querySelectorAll('.tn-pt')) pt.classList.toggle('on', !!(t.ptrs && t.ptrs.some((p) => p.c === pt.dataset.c)));
+      positionText(t, el);
+    }
+    for (const [id, el] of textEls) if (!ids.has(id)) { el.remove(); textEls.delete(id); }
+    renderPointers();
+  }
+  function positionText(t, el) {
+    const s = view.scale, fs = t.fs * s;
+    const x = t.x * s + view.x, y = t.y * s + view.y;
+    const w = (t.w || t.mw) * s, h = (t.h || t.fs * 2) * s;
+    const off = !t.visible || fs < 2 || fs > 3000 || x > innerWidth || y > innerHeight || x + w < 0 || y + h < 0;
+    if (off && !t._placing && !el.classList.contains('editing')) { el.style.display = 'none'; return; }
+    el.style.display = '';
+    el.style.fontSize = fs + 'px';
+    // tamaño elegido al redimensionar (bw/bh); si no, el texto define el ancho hasta mw
+    el.style.width = t.bw ? t.bw * s + 'px' : '';
+    el.style.maxWidth = t.bw ? '' : t.mw * s + 'px';
+    el.style.minHeight = t.bh && !isAudio(t) ? t.bh * s + 'px' : '';
+    el.style.transform = `translate(${x}px, ${y}px)`;
+    if (el._measure) {
+      el._measure = false;
+      t.w = el.offsetWidth / s;
+      t.h = el.offsetHeight / s;
+    }
+  }
+  function textById(id) { return note.texts.find((t) => t.id === id); }
+
+  /* ---- punteros: línea desde la esquina de la nota hasta un punto del dibujo ---- */
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const ptrSvg = document.createElementNS(SVG_NS, 'svg');
+  ptrSvg.id = 'tptrs';
+  textsEl.prepend(ptrSvg); // debajo de las notas: la línea "sale" de detrás de la esquina
+  const ptrEls = new Map(); // "idNota:esquina" -> { g, line, ring, dot, hit }
+  let aiming = null;        // puntero recién creado cuya punta sigue al lápiz: { t, p, before }
+  let tipDrag = null, resizeDrag = null;
+
+  /*
+   * Flecha curva del lado de la nota (a, que mira hacia n) a la punta (b): sale perpendicular
+   * al lado y se curva hacia donde apunta (recta si apunta de frente). Curva cuadrática con
+   * punta de flecha alineada con la llegada. head = largo de la punta.
+   */
+  function arrowGeom(ax, ay, nx, ny, bx, by, head) {
+    const len = Math.hypot(bx - ax, by - ay) || 1;
+    const out = len * 0.45; // cuánto sale "de frente" antes de girar
+    const cx = ax + nx * out, cy = ay + ny * out;
+    // dirección de llegada = tangente al final de la curva
+    let ux = bx - cx, uy = by - cy;
+    const ul = Math.hypot(ux, uy) || 1;
+    ux /= ul; uy /= ul;
+    const h = Math.min(head, len * 0.4), hw = h * 0.5;
+    const baseX = bx - ux * h, baseY = by - uy * h;
+    return {
+      cx, cy,
+      endX: bx - ux * h * 0.7, endY: by - uy * h * 0.7, // la línea termina dentro de la punta
+      head: [[bx, by], [baseX - uy * hw, baseY + ux * hw], [baseX + uy * hw, baseY - ux * hw]],
+    };
+  }
+
+  function renderPointers() {
+    if (!note) return;
+    const s = view.scale, seen = new Set();
+    for (const t of note.texts) {
+      if (!t.visible || !t.ptrs || !t.ptrs.length || !t.w || t._placing) continue;
+      for (const p of t.ptrs) {
+        const k = t.id + ':' + p.c;
+        seen.add(k);
+        let e = ptrEls.get(k);
+        if (!e) {
+          const g = document.createElementNS(SVG_NS, 'g');
+          g.innerHTML = '<path class="tp-line"/><path class="tp-head"/><circle class="tp-ring" r="9"/><circle class="tp-hit" r="13"/>';
+          ptrSvg.appendChild(g);
+          e = { g, line: g.children[0], head: g.children[1], ring: g.children[2], hit: g.children[3] };
+          e.hit.dataset.id = t.id; e.hit.dataset.c = p.c;
+          ptrEls.set(k, e);
+        }
+        const a = anchorPoint(t, p.c);
+        const ax = a.x * s + view.x, ay = a.y * s + view.y, bx = p.x * s + view.x, by = p.y * s + view.y;
+        const g = arrowGeom(ax, ay, a.nx, a.ny, bx, by, 11);
+        e.line.setAttribute('d', `M${ax},${ay}Q${g.cx},${g.cy} ${g.endX},${g.endY}`);
+        e.head.setAttribute('d', `M${g.head.map((q) => q.join(',')).join('L')}Z`);
+        for (const c of [e.ring, e.hit]) { c.setAttribute('cx', bx); c.setAttribute('cy', by); }
+        e.g.classList.toggle('aiming', !!(aiming && aiming.p === p));
+        e.g.classList.toggle('sel', t === selectedText);
+      }
+    }
+    for (const [k, e] of ptrEls) if (!seen.has(k)) { e.g.remove(); ptrEls.delete(k); }
+  }
+  function ptrOf(t, c) { return (t.ptrs || []).find((p) => p.c === c); }
+  /** Punto rojo de un lado: crea una flecha (la punta sigue al lápiz) o quita la que hay. */
+  function togglePointer(t, c) {
+    const before = textState(t);
+    t.ptrs = t.ptrs || [];
+    const old = ptrOf(t, c);
+    if (old) {
+      t.ptrs.splice(t.ptrs.indexOf(old), 1);
+      renderTexts();
+      commitTextState(t, before);
+      toast('Flecha quitada · Ctrl+Z para deshacer');
+      return;
+    }
+    const a = anchorPoint(t, c);
+    const d = 70 / view.scale;
+    const p = { c, x: a.x + a.nx * d, y: a.y + a.ny * d };
+    t.ptrs.push(p);
+    aiming = { t, p, before };
+    selectedText = t;
+    renderTexts();
+    toast('Toca el punto del dibujo al que debe apuntar (Esc cancela)');
+  }
+  function aimAt(sx, sy) {
+    const w = screenToWorld(sx, sy);
+    aiming.p.x = w.x; aiming.p.y = w.y;
+    renderPointers();
+  }
+  function finishAim(cancel) {
+    const { t, p, before } = aiming;
+    aiming = null;
+    if (cancel) t.ptrs.splice(t.ptrs.indexOf(p), 1);
+    else commitTextState(t, before);
+    renderTexts();
+  }
+
+  /* ---- redimensionar desde una esquina (la opuesta queda fija) ---- */
+  function startResize(e, t, el, c) {
+    // distancia entre donde se agarra el arco y la esquina real: así la nota no "salta"
+    const p = screenToWorld(e.clientX, e.clientY);
+    const gx = p.x - (c[1] === 'l' ? t.x : t.x + t.w), gy = p.y - (c[0] === 't' ? t.y : t.y + t.h);
+    resizeDrag = {
+      t, el, c, id: e.pointerId, before: textState(t), x0: t.x, y0: t.y, w0: t.w, h0: t.h, fs0: t.fs, gx, gy,
+      mw0: t.mw, bw0: t.bw || t.w, bh0: isAudio(t) ? 0 : t.bh || 0,
+    };
+    selectedText = t;
+    el.classList.add('resizing');
+    renderTexts();
+  }
+  function moveResize(e) {
+    const { t, el, c, x0, y0, w0, h0, fs0, gx, gy, mw0, bw0, bh0 } = resizeDrag;
+    const left = c[1] === 'l', top = c[0] === 't';
+    const ax = left ? x0 + w0 : x0, ay = top ? y0 + h0 : y0; // esquina opuesta
+    const p = screenToWorld(e.clientX, e.clientY);
+    p.x -= gx; p.y -= gy;
+    const w = left ? ax - p.x : p.x - ax, h = top ? ay - p.y : p.y - ay;
+    // escala proporcional: la esquina arrastrada proyectada sobre la diagonal de la nota.
+    // Caja y letra crecen juntas, así el texto conserva sus saltos de línea.
+    const minK = 7 / (fs0 * view.scale); // la letra no baja de ~7 px en pantalla
+    const k = Math.max(minK, (w * w0 + h * h0) / (w0 * w0 + h0 * h0));
+    t.fs = fs0 * k;
+    t.mw = mw0 * k;
+    t.bw = bw0 * k;
+    t.bh = bh0 * k;
+    el._measure = true;
+    t.x = left ? ax - t.bw : ax;
+    positionText(t, el); // mide el alto real
+    t.y = top ? ay - t.h : ay;
+    positionText(t, el);
+    renderPointers();
+  }
+  function endResize() {
+    const { t, el, before } = resizeDrag;
+    resizeDrag = null;
+    el.classList.remove('resizing');
+    commitTextState(t, before);
+  }
+
+  function createTextNote(text, extra) {
+    const s = view.scale;
+    const t = { id: uid(), text, x: 0, y: 0, fs: TEXT_FS / s, mw: TEXT_MW / s, w: 0, h: 0, visible: true, _placing: true, ...extra };
+    note.texts.push(t);
+    selectedText = null;
+    renderTexts();
+    placing = t;
+    placeAt(lastPointer.x, lastPointer.y);
+    toast('Toca donde quieras colocar la nota');
+    return t;
+  }
+  function placeAt(sx, sy) {
+    const t = placing;
+    const w = screenToWorld(sx, sy);
+    t.x = w.x - (t.w || t.mw) / 2;
+    t.y = w.y - (t.h || t.fs * 2) / 2;
+    positionText(t, textEls.get(t.id));
+  }
+  function dropPlacing() {
+    const t = placing;
+    placing = null;
+    delete t._placing;
+    pushHistory({ type: 'addText', t, index: note.texts.indexOf(t) });
+    renderTexts();
+    renderLayersPanel();
+    scheduleSave(true);
+  }
+  function deleteText(t) {
+    const index = note.texts.indexOf(t);
+    if (index < 0) return;
+    note.texts.splice(index, 1);
+    if (selectedText === t) selectedText = null;
+    if (player && player.t === t) stopAudio();
+    pushHistory({ type: 'delText', t, index });
+    renderTexts(); renderLayersPanel(); scheduleSave(true);
+    toast('Nota eliminada · Ctrl+Z para deshacer');
+  }
+  function setTextContent(t, text) {
+    const before = t.text;
+    if (text === before) return;
+    t.text = text;
+    pushHistory({ type: 'editText', t, before, after: text });
+    renderTexts(); renderLayersPanel(); scheduleSave(true);
+  }
+  function editTextKeyboard(t) {
+    if (isAudio(t)) return;
+    const el = textEls.get(t.id);
+    const tx = el.querySelector('.tn-text');
+    el.classList.add('editing');
+    tx.contentEditable = 'plaintext-only';
+    tx.focus();
+    const r = document.createRange(); r.selectNodeContents(tx); r.collapse(false);
+    const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
+    const done = () => {
+      tx.removeEventListener('blur', done);
+      tx.contentEditable = 'false';
+      el.classList.remove('editing');
+      const v = tx.textContent.replace(/\s+$/, '');
+      el._text = null; // forzar refresco y nueva medida
+      if (!v.trim()) { el._text = t.text; tx.textContent = t.text; deleteText(t); return; }
+      if (v !== t.text) setTextContent(t, v); else renderTexts();
+    };
+    tx.addEventListener('blur', done);
+    tx.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Escape' || (e.key === 'Enter' && (e.ctrlKey || e.metaKey))) tx.blur();
+    });
+  }
+  function goToText(t) {
+    let s = view.scale;
+    const px = t.fs * s;
+    if (px < 12 || px > 60) s = TEXT_FS / t.fs;
+    const cx = t.x + (t.w || t.mw) / 2, cy = t.y + (t.h || t.fs * 2) / 2;
+    if (!t.visible) { t.visible = true; renderLayersPanel(); scheduleSave(true); }
+    setView({ scale: s, x: innerWidth / 2 - cx * s, y: innerHeight / 2 - cy * s });
+    requestAnimationFrame(() => {
+      renderTexts();
+      const el = textEls.get(t.id);
+      if (el) { el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); }
+    });
+  }
+
+  /* ---- arrastrar / seleccionar / botones ---- */
+  textsEl.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    // punta de un puntero: se arrastra para apuntar a otro sitio
+    const hit = e.target.closest('.tp-hit');
+    if (hit) {
+      const t = textById(hit.dataset.id), p = t && ptrOf(t, hit.dataset.c);
+      if (!p) return;
+      e.preventDefault();
+      hit.setPointerCapture(e.pointerId);
+      tipDrag = { t, p, id: e.pointerId, before: textState(t) };
+      selectedText = t;
+      renderTexts();
+      return;
+    }
+    const el = e.target.closest('.tnote');
+    if (!el || el.classList.contains('editing') || e.target.closest('.tn-bar, .an-play')) return;
+    const t = textById(el.dataset.id);
+    if (!t) return;
+    const h = e.target.closest('.tn-rz, .tn-pt');
+    if (h) {
+      e.preventDefault();
+      if (h.classList.contains('tn-rz')) { h.setPointerCapture(e.pointerId); startResize(e, t, el, h.dataset.c); }
+      else togglePointer(t, h.dataset.c);
+      return;
+    }
+    e.preventDefault();
+    el.setPointerCapture(e.pointerId);
+    textDrag = { t, el, id: e.pointerId, sx: e.clientX, sy: e.clientY, ox: t.x, oy: t.y, moved: false };
+  });
+  textsEl.addEventListener('pointermove', (e) => {
+    if (resizeDrag && e.pointerId === resizeDrag.id) { moveResize(e); return; }
+    if (tipDrag && e.pointerId === tipDrag.id) {
+      const w = screenToWorld(e.clientX, e.clientY);
+      tipDrag.p.x = w.x; tipDrag.p.y = w.y;
+      renderPointers();
+      return;
+    }
+    if (!textDrag || e.pointerId !== textDrag.id) return;
+    const dx = e.clientX - textDrag.sx, dy = e.clientY - textDrag.sy;
+    if (!textDrag.moved && Math.hypot(dx, dy) < 4) return;
+    textDrag.moved = true;
+    const t = textDrag.t;
+    t.x = textDrag.ox + dx / view.scale;
+    t.y = textDrag.oy + dy / view.scale;
+    positionText(t, textDrag.el);
+    renderPointers();
+  });
+  const endTextDrag = (e) => {
+    if (resizeDrag && e.pointerId === resizeDrag.id) { endResize(); return; }
+    if (tipDrag && e.pointerId === tipDrag.id) {
+      const { t, before } = tipDrag;
+      tipDrag = null;
+      commitTextState(t, before);
+      return;
+    }
+    if (!textDrag || e.pointerId !== textDrag.id) return;
+    const { t, moved, ox, oy } = textDrag;
+    textDrag = null;
+    if (moved) {
+      pushHistory({ type: 'moveText', t, from: { x: ox, y: oy }, to: { x: t.x, y: t.y } });
+      scheduleSave(true);
+    } else {
+      selectedText = selectedText === t ? null : t;
+      renderTexts();
+    }
+  };
+  textsEl.addEventListener('pointerup', endTextDrag);
+  textsEl.addEventListener('pointercancel', endTextDrag);
+  textsEl.addEventListener('dblclick', (e) => {
+    const el = e.target.closest('.tnote');
+    if (el && !e.target.closest('.tn-bar')) { const t = textById(el.dataset.id); if (t) editTextKeyboard(t); }
+  });
+  textsEl.addEventListener('click', (e) => {
+    const b = e.target.closest('.tnote [data-a]');
+    if (!b) return;
+    const t = textById(b.closest('.tnote').dataset.id);
+    if (!t) return;
+    if (b.dataset.a === 'play') toggleAudio(t);
+    else if (b.dataset.a === 'dict') startDictation(t);
+    else if (b.dataset.a === 'edit') editTextKeyboard(t);
+    else if (b.dataset.a === 'smaller') scaleText(t, 1 / 1.2);
+    else if (b.dataset.a === 'bigger') scaleText(t, 1.2);
+    else if (b.dataset.a === 'del') deleteText(t);
+  });
+  textsEl.addEventListener('contextmenu', (e) => e.preventDefault());
+  addEventListener('pointermove', (e) => {
+    lastPointer.x = e.clientX; lastPointer.y = e.clientY;
+    if (placing) placeAt(e.clientX, e.clientY);
+    if (aiming) aimAt(e.clientX, e.clientY);
+  }, true);
+
+  /** Dibuja las notas de texto en un canvas (miniaturas y exportación). */
+  function drawTexts(ctx, texts, v) {
+    // punteros primero: quedan por debajo de las notas, como en pantalla
+    for (const t of texts) {
+      if (!t.visible || !t.w || !t.ptrs || !t.ptrs.length) continue;
+      const s = v.scale, fs = t.fs * s;
+      ctx.strokeStyle = ctx.fillStyle = colors.ptr;
+      ctx.lineWidth = clamp(fs * 0.09, 0.6, 2);
+      ctx.lineCap = ctx.lineJoin = 'round';
+      for (const p of t.ptrs) {
+        const a = anchorPoint(t, p.c), ax = a.x * s + v.x, ay = a.y * s + v.y, bx = p.x * s + v.x, by = p.y * s + v.y;
+        const g = arrowGeom(ax, ay, a.nx, a.ny, bx, by, clamp(fs * 0.55, 3, 11));
+        ctx.beginPath(); ctx.moveTo(ax, ay); ctx.quadraticCurveTo(g.cx, g.cy, g.endX, g.endY); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(...g.head[0]); ctx.lineTo(...g.head[1]); ctx.lineTo(...g.head[2]); ctx.closePath();
+        ctx.fill(); ctx.stroke();
+      }
+    }
+    for (const t of texts) {
+      if (!t.visible || !t.w || (!t.text && !isAudio(t))) continue;
+      const s = v.scale, fs = t.fs * s;
+      const x = t.x * s + v.x, y = t.y * s + v.y, w = t.w * s, h = t.h * s;
+      if (isAudio(t)) { drawAudioNote(ctx, t, x, y, w, h, fs); continue; }
+      ctx.fillStyle = colors.noteBg;
+      ctx.strokeStyle = colors.noteBorder;
+      ctx.lineWidth = Math.max(0.5, Math.min(1, fs / 20));
+      ctx.beginPath();
+      ctx.roundRect(x, y, w, h, fs * 0.45);
+      ctx.fill(); ctx.stroke();
+      if (fs < 1.5) continue; // demasiado pequeño para leerse
+      ctx.fillStyle = colors.noteInk;
+      ctx.font = `${fs}px "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif`;
+      ctx.textBaseline = 'middle';
+      const lh = fs * 1.4, padX = fs * 0.7, padY = fs * 0.55;
+      const lines = wrapText(ctx, t.text, w - padX * 2 - 2 * ctx.lineWidth); // descontar el borde
+      lines.forEach((ln, i) => ctx.fillText(ln, x + padX, y + padY + lh * i + lh / 2));
+    }
+  }
+  /** Nota de voz en canvas: píldora con botón, forma de onda y duración (igual que en el DOM). */
+  function drawAudioNote(ctx, t, x, y, w, h, fs) {
+    ctx.fillStyle = colors.noteBg;
+    ctx.strokeStyle = colors.noteBorder;
+    ctx.lineWidth = Math.max(0.5, Math.min(1, fs / 20));
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, h / 2);
+    ctx.fill(); ctx.stroke();
+    if (fs < 1.5) return;
+    const cy = y + h / 2, r = fs, cx = x + fs * 0.4 + r;
+    ctx.fillStyle = colors.noteInk;
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, TAU); ctx.fill();
+    ctx.fillStyle = colors.noteBg;
+    ctx.beginPath(); ctx.moveTo(cx - r * 0.3, cy - r * 0.42); ctx.lineTo(cx + r * 0.45, cy); ctx.lineTo(cx - r * 0.3, cy + r * 0.42); ctx.fill();
+    const peaks = t.peaks && t.peaks.length ? t.peaks : Array(AUDIO_BARS).fill(3);
+    ctx.font = `${fs * 0.8}px "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif`;
+    const label = fmtDur(t.dur), tw = ctx.measureText(label).width;
+    // la forma de onda ocupa el ancho que quede (la nota puede estar redimensionada)
+    const wx = cx + r + fs * 0.5, ww = Math.max(fs * 2, x + w - fs * 0.8 - tw - fs * 0.5 - wx), bw = ww / peaks.length;
+    ctx.fillStyle = colors.noteInk;
+    ctx.globalAlpha = 0.35;
+    peaks.forEach((p, i) => {
+      const bh = Math.max(fs * 0.15, fs * 1.6 * clamp(p, 1, 10) / 10);
+      ctx.fillRect(wx + i * bw + bw * 0.15, cy - bh / 2, bw * 0.7, bh);
+    });
+    ctx.globalAlpha = 0.75;
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, wx + ww + fs * 0.5, cy);
+    ctx.globalAlpha = 1;
+  }
+  function wrapText(ctx, text, maxW) {
+    const out = [];
+    for (const para of text.split('\n')) {
+      let line = '';
+      for (const word of para.split(/(\s+)/)) {
+        const test = line + word;
+        if (line && ctx.measureText(test).width > maxW && word.trim()) { out.push(line.trimEnd()); line = word.trimStart(); }
+        else line = test;
+      }
+      out.push(line);
+    }
+    return out;
+  }
+
+  /* ============================ imágenes ============================ */
+  /*
+   * Para no moverlas por accidente al dibujar encima, una imagen solo se mueve,
+   * redimensiona o cambia de opacidad mientras está seleccionada (al insertarla o
+   * desde el panel de capas). Seleccionada muestra un marco con arcos en las esquinas.
+   */
+  const imgSelEl = $('#imgSel');
+  let selectedImage = null, imgDrag = null;
+  const IMG_MAX = 4096; // lado máximo guardado: suficiente como referencia y no satura la memoria
+  const imgState = (im) => ({ x: im.x, y: im.y, w: im.w, h: im.h, opacity: im.opacity, visible: im.visible });
+  function commitImgState(im, before) {
+    const after = imgState(im);
+    if (JSON.stringify(after) === JSON.stringify(before)) return;
+    pushHistory({ type: 'imgState', im, before, after });
+    scheduleSave(true);
+    renderLayersPanel();
+  }
+
+  async function insertImageFile(file, sx = innerWidth / 2, sy = innerHeight / 2) {
+    if (!file || !/^image\//.test(file.type)) { toast('Ese archivo no es una imagen'); return; }
+    let bmp, blob = file;
+    try { bmp = await decodeImage(file); } catch { toast('No se pudo abrir la imagen'); return; }
+    const iw = bmp.width, ih = bmp.height;
+    if (Math.max(iw, ih) > IMG_MAX) {
+      const k = IMG_MAX / Math.max(iw, ih);
+      const c = document.createElement('canvas');
+      c.width = Math.round(iw * k); c.height = Math.round(ih * k);
+      c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+      blob = await new Promise((r) => c.toBlob(r, 'image/webp', 0.92));
+      bmp = await createImageBitmap(c);
+    }
+    const id = uid();
+    try { await Store.putAudio({ id, noteId: note.id, blob }); } catch (e) { console.error(e); toast('No se pudo guardar la imagen'); return; }
+    imgCache.set(id, { bmp });
+    // tamaño inicial: que ocupe como mucho el 60 % de la pantalla, al zoom actual
+    const fit = Math.min((innerWidth * 0.6) / iw, (innerHeight * 0.6) / ih, 1);
+    const w = (iw * fit) / view.scale, h = (ih * fit) / view.scale;
+    const c = screenToWorld(sx, sy);
+    const im = { id, name: (file.name || 'Imagen').replace(/\.[^.]+$/, ''), x: c.x - w / 2, y: c.y - h / 2, w, h, iw, ih, opacity: 1, visible: true };
+    note.images.push(im);
+    pushHistory({ type: 'addImage', im, index: note.images.length - 1 });
+    selectImage(im);
+    requestRender(); renderLayersPanel(); scheduleSave(true);
+    toast('Muévela o cambia su tamaño; pulsa Listo para dibujar encima');
+  }
+  function deleteImage(im) {
+    const index = note.images.indexOf(im);
+    if (index < 0) return;
+    note.images.splice(index, 1);
+    if (selectedImage === im) selectImage(null);
+    pushHistory({ type: 'delImage', im, index });
+    requestRender(); renderLayersPanel(); scheduleSave(true);
+    toast('Imagen eliminada · Ctrl+Z para deshacer');
+  }
+
+  function selectImage(im) {
+    selectedImage = im;
+    if (!im) { imgSelEl.hidden = true; imgSelEl.innerHTML = ''; renderLayersPanel(); return; }
+    if (placing) dropPlacing();
+    selectedText = null; renderTexts();
+    imgSelEl.innerHTML = `
+      <div class="is-box">${CORNERS.map((c) => `<i class="tn-rz" data-c="${c}" title="Arrastra para cambiar el tamaño"></i>`).join('')}</div>
+      <div class="is-bar panel">
+        <span class="is-name"></span>
+        <span class="is-lbl">Opacidad</span>
+        <input type="range" class="range" min="5" max="100">
+        <span class="val"></span>
+        <button class="ibtn" data-a="del" title="Eliminar imagen">${icon('trash')}</button>
+        <button class="btn primary" data-a="done">Listo</button>
+      </div>`;
+    const op = imgSelEl.querySelector('.range');
+    let opBefore = null;
+    op.value = Math.round(im.opacity * 100);
+    op.addEventListener('pointerdown', () => { opBefore = imgState(im); });
+    op.addEventListener('input', () => { if (!opBefore) opBefore = imgState(im); im.opacity = op.value / 100; syncImgBar(); requestRender(); });
+    op.addEventListener('change', () => { if (opBefore) commitImgState(im, opBefore); opBefore = null; });
+    imgSelEl.querySelector('[data-a="del"]').addEventListener('click', () => deleteImage(im));
+    imgSelEl.querySelector('[data-a="done"]').addEventListener('click', () => selectImage(null));
+    imgSelEl.hidden = false;
+    syncImgBar();
+    positionImgSel();
+    renderLayersPanel();
+  }
+  function syncImgBar() {
+    const im = selectedImage;
+    if (!im) return;
+    imgSelEl.querySelector('.is-name').textContent = im.name;
+    const op = imgSelEl.querySelector('.range');
+    op.value = Math.round(im.opacity * 100);
+    setRangeFill(op);
+    imgSelEl.querySelector('.val').textContent = op.value + '%';
+  }
+  function positionImgSel() {
+    const im = selectedImage;
+    if (!im || imgSelEl.hidden) return;
+    const s = view.scale, L = 4000; // recortar el marco para que siga siendo manejable con zoom extremo
+    const X = im.x * s + view.x, Y = im.y * s + view.y;
+    const x0 = clamp(X, -L, innerWidth + L), y0 = clamp(Y, -L, innerHeight + L);
+    const x1 = clamp(X + im.w * s, -L, innerWidth + L), y1 = clamp(Y + im.h * s, -L, innerHeight + L);
+    const box = imgSelEl.querySelector('.is-box');
+    Object.assign(box.style, { left: x0 + 'px', top: y0 + 'px', width: Math.max(0, x1 - x0) + 'px', height: Math.max(0, y1 - y0) + 'px' });
+    const bar = imgSelEl.querySelector('.is-bar');
+    const bw = bar.offsetWidth, bh = bar.offsetHeight;
+    bar.style.left = clamp(x0, 70, innerWidth - bw - 70) + 'px';
+    bar.style.top = (y0 - bh - 14 > 60 ? y0 - bh - 14 : clamp(y1 + 14, 60, innerHeight - bh - 70)) + 'px';
+  }
+  function goToImage(im) {
+    const s = view.scale, X = im.x * s + view.x, Y = im.y * s + view.y;
+    const inView = X < innerWidth && Y < innerHeight && X + im.w * s > 0 && Y + im.h * s > 0 && im.w * s > 40;
+    if (!inView) setView(fitView([im.x, im.y, im.x + im.w, im.y + im.h], innerWidth, innerHeight, 120));
+  }
+
+  /* ---- mover y redimensionar ---- */
+  imgSelEl.addEventListener('pointerdown', (e) => {
+    const im = selectedImage;
+    if (!im || !e.target.closest('.is-box')) return;
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    e.preventDefault();
+    e.target.setPointerCapture(e.pointerId);
+    const h = e.target.closest('.tn-rz');
+    const p = screenToWorld(e.clientX, e.clientY);
+    imgDrag = { im, id: e.pointerId, before: imgState(im), c: h ? h.dataset.c : null, px: p.x, py: p.y };
+    if (h) {
+      const c = h.dataset.c;
+      imgDrag.gx = p.x - (c[1] === 'l' ? im.x : im.x + im.w);
+      imgDrag.gy = p.y - (c[0] === 't' ? im.y : im.y + im.h);
+      imgSelEl.classList.add('resizing');
+    }
+  });
+  imgSelEl.addEventListener('pointermove', (e) => {
+    if (!imgDrag || e.pointerId !== imgDrag.id) return;
+    const { im, before: b, c } = imgDrag;
+    const p = screenToWorld(e.clientX, e.clientY);
+    if (!c) {
+      im.x = b.x + p.x - imgDrag.px; im.y = b.y + p.y - imgDrag.py;
+    } else {
+      // proporcional, con la esquina opuesta fija (como las notas)
+      const left = c[1] === 'l', top = c[0] === 't';
+      const ax = left ? b.x + b.w : b.x, ay = top ? b.y + b.h : b.y;
+      const qx = p.x - imgDrag.gx, qy = p.y - imgDrag.gy;
+      const w = left ? ax - qx : qx - ax, h = top ? ay - qy : qy - ay;
+      const k = Math.max(12 / (Math.min(b.w, b.h) * view.scale), (w * b.w + h * b.h) / (b.w * b.w + b.h * b.h));
+      im.w = b.w * k; im.h = b.h * k;
+      im.x = left ? ax - im.w : ax; im.y = top ? ay - im.h : ay;
+    }
+    requestRender();
+  });
+  const endImgDrag = (e) => {
+    if (!imgDrag || e.pointerId !== imgDrag.id) return;
+    const { im, before } = imgDrag;
+    imgDrag = null;
+    imgSelEl.classList.remove('resizing');
+    commitImgState(im, before);
+  };
+  imgSelEl.addEventListener('pointerup', endImgDrag);
+  imgSelEl.addEventListener('pointercancel', endImgDrag);
+  imgSelEl.addEventListener('wheel', (e) => onWheel(e), { passive: false });
+  imgSelEl.addEventListener('contextmenu', (e) => e.preventDefault());
+
+  /* ---- entrada de archivos: botón, pegar y soltar ---- */
+  $('#imageInput').addEventListener('change', (e) => {
+    const f = e.target.files[0];
+    e.target.value = '';
+    if (f) insertImageFile(f);
+  });
+  function pickImage() { $('#imageInput').click(); }
+  addEventListener('paste', (e) => {
+    if (typing(e) || settingsOpen) return;
+    const item = [...(e.clipboardData ? e.clipboardData.items : [])].find((i) => i.kind === 'file' && /^image\//.test(i.type));
+    if (!item) return;
+    e.preventDefault();
+    insertImageFile(item.getAsFile(), lastPointer.x, lastPointer.y);
+  });
+  addEventListener('dragover', (e) => { if ([...e.dataTransfer.types].includes('Files')) e.preventDefault(); });
+  addEventListener('drop', (e) => {
+    const f = [...(e.dataTransfer ? e.dataTransfer.files : [])].find((x) => /^image\//.test(x.type));
+    if (!f) return;
+    e.preventDefault();
+    insertImageFile(f, e.clientX, e.clientY);
+  });
+
+  /* ============================ dictado por voz ============================ */
+  const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const VOICE_LANGS = [
+    ['es-ES', 'Español (España)'], ['es-MX', 'Español (México)'], ['es-AR', 'Español (Argentina)'],
+    ['es-CL', 'Español (Chile)'], ['es-CO', 'Español (Colombia)'], ['es-US', 'Español (EE. UU.)'],
+    ['en-US', 'English (US)'],
+  ];
+  const dictEl = $('#dictation');
+  let dict = null;
+
+  function defaultVoiceLang() {
+    const langs = navigator.languages || [navigator.language || ''];
+    const es = langs.find((l) => /^es(-|$)/i.test(l));
+    const exact = es && VOICE_LANGS.find(([c]) => c.toLowerCase() === es.toLowerCase());
+    return exact ? exact[0] : 'es-ES';
+  }
+  const joinText = (a, b) => {
+    b = b.trim();
+    if (!b) return a;
+    if (!a) return b;
+    return a + (/\n$/.test(a) ? '' : ' ') + b;
+  };
+  /** Comandos hablados sencillos y mayúsculas al inicio de frase. */
+  function tidySpoken(s) {
+    s = s
+      .replace(/\s*\bpunto y aparte\b[.,]?\s*/gi, '.\n')
+      .replace(/\s*\b(nueva l[ií]nea|salto de l[ií]nea)\b[.,]?\s*/gi, '\n')
+      .replace(/\s*\bpunto y seguido\b[.,]?\s*/gi, '. ')
+      .replace(/[ \t]+\n/g, '\n')
+      .replace(/\.\./g, '.')
+      .trim();
+    return s.replace(/(^|[.!?¡¿]\s+|\n)(\p{Ll})/gu, (m, p, c) => p + c.toUpperCase());
+  }
+  const dictFullText = () => tidySpoken(joinText(joinText(dict.base, dict.session), dict.interim));
+
+  function toggleDictation() { if (dict) stopDictation(false); else startDictation(null); }
+
+  /*
+   * Dos motores:
+   *  - 'local': graba con el micrófono elegido y, al pulsar Listo, Whisper lo pasa a texto
+   *    en este equipo (js/stt-worker.js). No depende de ningún servicio externo.
+   *  - 'edge': reconocimiento en vivo del servicio de voz de Edge (Web Speech API).
+   */
+  function startDictation(target, quick = false) {
+    if (dict) { stopDictation(false); return; }
+    if (recState) { toast('Termina primero la grabación'); return; }
+    const engine = prefs.sttEngine === 'edge' && SpeechRec ? 'edge' : 'local';
+    if (engine === 'local' && (!window.MediaRecorder || !window.Worker)) { toast('Este navegador no puede transcribir'); return; }
+    if (placing) dropPlacing();
+    if (aiming) finishAim(true);
+    closeFlyout();
+    if (menuOpen) toggleMenu(false);
+    const d = dict = {
+      engine, quick, rec: null, base: '', session: '', interim: '', target, stopping: false, cancelled: false, error: null, timer: 0,
+      stream: null, micLabel: '', mr: null, chunks: [], levels: [], stopMeter: null, t0: 0, tick: 0, phase: 'opening',
+    };
+    if (!quick) buildDictationPanel();
+    updateVoiceButton();
+    if (engine === 'local') sttWarm(); // el modelo se carga mientras hablas
+    if (engine === 'edge' && !prefs.mic) { beginRecognition(); return; }
+    getMicStream().then((stream) => {
+      if (dict !== d || d.stopping) { stopStream(stream); if (dict === d) finishDictation(); return; }
+      d.stream = stream;
+      d.micLabel = trackLabel(stream);
+      if (engine === 'local') beginLocalListening(d);
+      else { renderDictation(); beginRecognition(); } // Edge/Chrome 135+ escuchan esa pista
+    }, (err) => {
+      if (dict !== d) return;
+      d.error = 'mic';
+      toast(micErrorMsg(err));
+      finishDictation();
+    });
+  }
+
+  /* ---- motor local ---- */
+  function beginLocalListening(d) {
+    const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4'].find((m) => MediaRecorder.isTypeSupported(m));
+    d.mr = new MediaRecorder(d.stream, mime ? { mimeType: mime } : undefined);
+    d.mr.ondataavailable = (e) => { if (e.data && e.data.size) d.chunks.push(e.data); };
+    d.mr.onstop = () => transcribeLocal(d);
+    d.mr.start(1000);
+    d.t0 = performance.now();
+    d.phase = 'listening';
+    d.stopMeter = createMeter(d.stream, (lv) => { d.levels.push(lv); if (dict === d && d.phase === 'listening') drawMeter(d.levels); });
+    d.tick = setInterval(() => { if (dict === d) renderDictTime(d); }, 200);
+    renderDictation();
+  }
+  async function transcribeLocal(d) {
+    if (dict !== d || d.cancelled) return;
+    stopStream(d.stream); d.stream = null;
+    if (d.stopMeter) { d.stopMeter(); d.stopMeter = null; }
+    clearInterval(d.tick);
+    // casi silencio: Whisper "inventa" frases con el silencio, mejor no transcribir
+    if (!d.chunks.length || Math.max(0, ...d.levels) < 0.12) { finishDictation(); return; }
+    d.phase = 'transcribing';
+    renderDictation();
+    try {
+      const audio = await decodeTo16k(new Blob(d.chunks, { type: d.mr.mimeType || 'audio/webm' }));
+      if (dict !== d || d.cancelled) return;
+      const text = await sttTranscribe(audio, prefs.voiceLang);
+      if (dict !== d || d.cancelled) return;
+      d.base = cleanWhisper(text);
+    } catch (err) {
+      console.error(err);
+      if (dict !== d) return;
+      d.error = 'stt';
+      toast('No se pudo transcribir: ' + (/fetch|network|Failed to/i.test(err.message) ? 'la primera vez hace falta internet para descargar el modelo de voz' : err.message));
+    }
+    finishDictation();
+  }
+  /** Audio grabado -> muestras mono a 16 kHz (lo que espera Whisper). */
+  async function decodeTo16k(blob) {
+    const ac = new OfflineAudioContext(1, 16000, 16000);
+    const buf = await ac.decodeAudioData(await blob.arrayBuffer());
+    if (buf.numberOfChannels === 1) return buf.getChannelData(0).slice();
+    const a = buf.getChannelData(0), b = buf.getChannelData(1), out = new Float32Array(a.length);
+    for (let i = 0; i < a.length; i++) out[i] = (a[i] + b[i]) / 2;
+    return out;
+  }
+  // frases que Whisper suele inventar en los silencios (vienen de subtítulos de vídeos)
+  const WHISPER_JUNK = /[^.!?¡¿]*(subt[ií]tulos? (realizados|por|de)|amara\.org|gracias por ver|suscr[ií]bete)[^.!?]*[.!?]*/gi;
+  function cleanWhisper(s) {
+    return s.replace(WHISPER_JUNK, ' ').replace(/\s+/g, ' ').trim();
+  }
+
+  /* ---- Whisper en un worker ---- */
+  let sttWorker = null, sttSeq = 0;
+  const sttPending = new Map();
+  const stt = { ready: null, progress: null, failed: null }; // modelo listo, descarga en curso, último error
+  const WHISPER_LANG = (code) => (/^en/i.test(code) ? 'english' : 'spanish');
+  const STT_MODELS = { base: { label: 'Rápido', size: 80 }, small: { label: 'Preciso', size: 250 } };
+  function sttGetWorker() {
+    if (sttWorker) return sttWorker;
+    sttWorker = new Worker('js/stt-worker.js', { type: 'module' });
+    sttWorker.onmessage = (e) => {
+      const m = e.data;
+      if (m.type === 'progress') stt.progress = m;
+      else if (m.type === 'ready') { stt.ready = m.model; stt.progress = null; stt.failed = null; }
+      else if (m.type === 'error') {
+        stt.progress = null;
+        if (!m.id) stt.failed = m.message;
+      }
+      const p = m.id && sttPending.get(m.id);
+      if (p) { sttPending.delete(m.id); m.type === 'result' ? p.res(m.text) : p.rej(new Error(m.message)); }
+      if (dict && dict.engine === 'local') renderDictation();
+      if (settingsOpen && settingsTab === 'mic') renderSttStatus();
+    };
+    sttWorker.onerror = (e) => {
+      console.error('stt-worker', e);
+      for (const p of sttPending.values()) p.rej(new Error(e.message || 'el motor de voz falló'));
+      sttPending.clear();
+      sttWorker.terminate();
+      sttWorker = null;
+      stt.progress = null;
+      stt.failed = e.message || 'el motor de voz falló';
+      if (settingsOpen && settingsTab === 'mic') renderSttStatus();
+    };
+    return sttWorker;
+  }
+  function sttWarm() {
+    if (stt.ready === prefs.sttModel) return;
+    stt.failed = null;
+    sttGetWorker().postMessage({ type: 'load', model: prefs.sttModel });
+  }
+  function sttTranscribe(audio, lang) {
+    return new Promise((res, rej) => {
+      const id = ++sttSeq;
+      sttPending.set(id, { res, rej });
+      sttGetWorker().postMessage({ type: 'transcribe', id, model: prefs.sttModel, audio, lang: WHISPER_LANG(lang) }, [audio.buffer]);
+    });
+  }
+  /** ¿Está el modelo en la caché del navegador? (transformers.js usa "transformers-cache") */
+  async function sttCached(model) {
+    if (stt.ready === model) return true;
+    try {
+      const c = await caches.open('transformers-cache');
+      return (await c.keys()).some((r) => r.url.includes('whisper-' + model) && r.url.includes('decoder_model_merged'));
+    } catch { return false; }
+  }
+  const pct = (p) => (p && p.total ? Math.floor((p.loaded / p.total) * 100) : 0);
+
+  /* ---- motor de Edge ---- */
+  function beginRecognition() {
+    const rec = new SpeechRec();
+    rec.lang = prefs.voiceLang;
+    rec.continuous = true;
+    rec.interimResults = true;
+    dict.rec = rec;
+    rec.onresult = (e) => {
+      if (!dict || dict.rec !== rec) return;
+      let fin = '', interim = '';
+      for (let i = 0; i < e.results.length; i++) {
+        const r = e.results[i];
+        if (r.isFinal) fin = joinText(fin, r[0].transcript);
+        else interim = joinText(interim, r[0].transcript);
+      }
+      dict.session = fin; dict.interim = interim;
+      renderDictation();
+    };
+    rec.onerror = (e) => {
+      if (!dict || dict.rec !== rec || e.error === 'no-speech' || e.error === 'aborted') return;
+      dict.error = e.error;
+      const msg = {
+        'not-allowed': 'Permite el acceso al micrófono para dictar',
+        'service-not-allowed': 'Permite el acceso al micrófono para dictar',
+        'audio-capture': 'No se encontró ningún micrófono',
+        network: 'El servicio de voz de Edge no responde. Usa la transcripción «En este equipo» (☰ → Configuración)',
+        'language-not-supported': 'Idioma no disponible para dictado',
+      }[e.error] || 'Error de dictado: ' + e.error;
+      toast(msg);
+    };
+    rec.onend = () => {
+      if (!dict || dict.rec !== rec) return;
+      // los navegadores cortan tras un silencio: seguimos escuchando hasta pulsar "Listo"
+      dict.base = joinText(dict.base, dict.session);
+      dict.session = '';
+      if (!dict.stopping && !dict.error) {
+        dict.interim = '';
+        try { beginRecognition(); return; } catch { /* terminar */ }
+      }
+      dict.base = joinText(dict.base, dict.interim);
+      dict.interim = '';
+      finishDictation();
+    };
+    const track = dict.stream && dict.stream.getAudioTracks()[0];
+    try {
+      if (track && track.readyState === 'live') {
+        try { rec.start(track); } catch (err) { if (err.name !== 'TypeError') throw err; rec.start(); }
+      } else rec.start();
+    } catch (err) { console.error(err); dict.error = 'start'; toast('No se pudo iniciar el dictado'); finishDictation(); }
+  }
+  function stopDictation(cancel) {
+    if (!dict) return;
+    if (dict.stopping) { if (cancel) { dict.cancelled = true; finishDictation(); } return; } // cancelar mientras transcribe
+    dict.stopping = true;
+    dict.cancelled = cancel;
+    if (dict.engine === 'local') {
+      if (cancel || !dict.mr) { finishDictation(); return; }
+      renderDictation();
+      dict.mr.stop(); // onstop -> transcribeLocal
+      return;
+    }
+    renderDictation();
+    if (!dict.rec) { finishDictation(); return; } // aún esperando el micrófono
+    try { cancel ? dict.rec.abort() : dict.rec.stop(); } catch { /* ya terminado */ }
+    // por si el servicio nunca responde
+    dict.timer = setTimeout(() => { if (dict) { dict.base = joinText(joinText(dict.base, dict.session), dict.interim); dict.session = dict.interim = ''; finishDictation(); } }, 3000);
+  }
+  function finishDictation() {
+    if (!dict) return;
+    const d = dict;
+    dict = null;
+    clearTimeout(d.timer);
+    clearInterval(d.tick);
+    if (d.stopMeter) d.stopMeter();
+    if (d.mr && d.mr.state !== 'inactive') { d.mr.onstop = null; d.mr.stop(); }
+    stopStream(d.stream);
+    if (!d.quick) dictEl.hidden = true;
+    updateVoiceButton();
+    if (d.cancelled) return;
+    const text = tidySpoken(d.base);
+    if (!text) { if (!d.error) toast('No se escuchó nada'); return; }
+    // lo dictado después se añade en una línea nueva
+    if (d.target && note.texts.includes(d.target)) setTextContent(d.target, d.target.text.replace(/\s+$/, '') + '\n' + text);
+    else createTextNote(text);
+  }
+  function buildDictationPanel() {
+    const local = dict.engine === 'local';
+    dictEl.innerHTML = `
+      <div class="dc-head">
+        <span class="dc-pulse"></span><span class="dc-status"></span>${local ? '<span class="rc-time">0:00</span>' : ''}
+        <span class="dc-mic" title="Cámbialo en ☰ → Configuración"></span>
+        <select class="dc-lang" title="Idioma del dictado">${VOICE_LANGS.map(([c, n]) => `<option value="${c}">${n}</option>`).join('')}</select>
+      </div>
+      ${local ? `<div class="rc-meter">${'<i></i>'.repeat(REC_BARS)}</div><div class="dc-sub"></div>` : '<div class="dc-text"></div>'}
+      <div class="dc-actions">
+        <button class="btn ghost" data-a="cancel">Cancelar</button>
+        <button class="btn primary" data-a="ok">Listo</button>
+      </div>`;
+    const sel = dictEl.querySelector('.dc-lang');
+    sel.value = prefs.voiceLang;
+    sel.addEventListener('change', () => {
+      prefs.voiceLang = sel.value; savePrefs();
+      // Edge: reiniciar el reconocimiento con el nuevo idioma (onend lo vuelve a abrir)
+      if (dict && dict.rec && !dict.stopping) try { dict.rec.stop(); } catch { /* nada */ }
+    });
+    dictEl.querySelector('[data-a="cancel"]').addEventListener('click', () => stopDictation(true));
+    dictEl.querySelector('[data-a="ok"]').addEventListener('click', () => stopDictation(false));
+    dictEl.hidden = false;
+    renderDictation();
+  }
+  function renderDictation() {
+    if (!dict) return;
+    if (dict.quick) { renderHud(); return; }
+    if (dict.engine === 'local') { renderLocalDictation(dict); return; }
+    dictEl.querySelector('.dc-status').textContent = dict.stopping ? 'Terminando…'
+      : !dict.rec ? 'Abriendo el micrófono…'
+      : dict.target ? 'Transcribiendo · se añadirá a la nota' : 'Transcribiendo…';
+    dictEl.querySelector('.dc-mic').innerHTML = icon('mic') + `<span>${esc(dict.micLabel || micName(prefs.mic))}</span>`;
+    dictEl.querySelector('.dc-pulse').classList.toggle('off', dict.stopping);
+    const fin = tidySpoken(joinText(dict.base, dict.session));
+    const box = dictEl.querySelector('.dc-text');
+    box.innerHTML = fin || dict.interim
+      ? `<span>${esc(fin)}</span>${dict.interim ? `<span class="interim">${fin ? ' ' : ''}${esc(dict.interim)}</span>` : ''}`
+      : '<span class="ph">Habla ahora… di «punto y aparte» o «nueva línea» para saltar de línea.</span>';
+    box.scrollTop = box.scrollHeight;
+  }
+  function renderLocalDictation(d) {
+    const q = (s) => dictEl.querySelector(s);
+    const transcribing = d.phase === 'transcribing';
+    q('.dc-status').textContent = transcribing ? 'Convirtiendo a texto…'
+      : d.phase === 'opening' ? 'Abriendo el micrófono…'
+      : d.stopping ? 'Terminando…'
+      : d.target ? 'Escuchando · se añadirá a la nota' : 'Escuchando…';
+    q('.dc-pulse').classList.toggle('off', d.phase !== 'listening' || d.stopping);
+    q('.dc-pulse').classList.toggle('busy', transcribing);
+    q('.dc-mic').innerHTML = icon('mic') + `<span>${esc(d.micLabel || micName(prefs.mic))}</span>`;
+    q('.rc-meter').classList.toggle('dim', transcribing);
+    const ok = q('[data-a="ok"]');
+    ok.disabled = d.stopping;
+    let sub;
+    if (stt.progress && stt.ready !== prefs.sttModel) {
+      sub = `Descargando el modelo de voz (solo la primera vez)… ${pct(stt.progress)} % de ${Math.round(stt.progress.total / 1e6)} MB`;
+    } else if (transcribing) {
+      sub = stt.ready === prefs.sttModel ? 'Transcribiendo en este equipo…' : 'Preparando el modelo de voz…';
+    } else {
+      sub = 'Habla con calma; al pulsar <b>Listo</b> se convierte en texto. Di «punto y aparte» para saltar de línea.';
+    }
+    q('.dc-sub').innerHTML = sub;
+    renderDictTime(d);
+  }
+  function renderDictTime(d) {
+    if (d.quick) { renderHud(); return; }
+    const el = dictEl.querySelector('.rc-time');
+    if (!el || !d.t0) return;
+    const end = d.phase === 'listening' && !d.stopping ? performance.now() : (d.tStop ||= performance.now());
+    el.textContent = fmtDur((end - d.t0) / 1000);
+  }
+  /** Barras del medidor de nivel del panel inferior (últimos valores a la derecha). */
+  function drawMeter(lv) {
+    const cur = recState || dict;
+    if (cur && cur.quick) { hudLevels(lv); return; }
+    const bars = dictEl.querySelectorAll('.rc-meter i');
+    for (let i = 0; i < bars.length; i++) bars[i].style.height = Math.max(4, (lv[lv.length - bars.length + i] || 0) * 100) + '%';
+  }
+
+  /*
+   * Mantener pulsado (botón de la barra, tecla o botón de la tablet): graba mientras se
+   * mantiene y al soltar crea la nota. Un toque corto abre el panel de siempre.
+   */
+  const HOLD_TAP_MS = 350;
+  const hudEl = $('#voiceHud');
+  let voicePress = null; // { kind, t0 }
+  const voiceActive = (kind) => (kind === 'record' ? recState : dict);
+  function voiceDown(kind) {
+    const cur = voiceActive(kind);
+    if (cur) { // ya en marcha (panel abierto): esta pulsación la termina
+      voicePress = null;
+      if (!cur.stopping) kind === 'record' ? stopRecording(false) : stopDictation(false);
+      return;
+    }
+    voicePress = { kind, t0: performance.now() };
+    if (kind === 'record') startRecording(true); else startDictation(null, true);
+    if (!voiceActive(kind)) voicePress = null; // no pudo empezar
+  }
+  function voiceUp(kind) {
+    const p = voicePress;
+    if (!p || p.kind !== kind) return;
+    voicePress = null;
+    const cur = voiceActive(kind);
+    if (!cur || !cur.quick || cur.stopping) return;
+    if (performance.now() - p.t0 < HOLD_TAP_MS) {
+      // toque corto: seguir con el panel para hablar sin mantener pulsado
+      cur.quick = false;
+      renderHud();
+      if (kind === 'record') { buildRecordPanel(); } else { buildDictationPanel(); }
+      updateVoiceButton();
+    } else if (kind === 'record') stopRecording(false);
+    else stopDictation(false);
+  }
+  function bindHoldButton(btn, kind) {
+    let pid = null;
+    btn.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      pid = e.pointerId;
+      btn.setPointerCapture(pid);
+      voiceDown(kind);
+    });
+    const up = (e) => { if (e.pointerId !== pid) return; pid = null; voiceUp(kind); };
+    btn.addEventListener('pointerup', up);
+    btn.addEventListener('pointercancel', up);
+    btn.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
+
+  /** Indicador junto al botón mientras se graba/transcribe en modo "mantener pulsado". */
+  function renderHud() {
+    const cur = recState || dict;
+    const kind = recState ? 'record' : 'dictate';
+    for (const b of toolbar.querySelectorAll('[data-act="record"], [data-act="dictate"]')) {
+      const on = !!(cur && cur.quick && b.dataset.act === kind);
+      b.classList.toggle('holding', on && !(dict && dict.phase === 'transcribing'));
+      b.classList.toggle('busy', on && !!(dict && dict.phase === 'transcribing'));
+    }
+    if (!cur || !cur.quick) { hudEl.hidden = true; return; }
+    const btn = toolbar.querySelector(`[data-act="${kind}"]`);
+    if (hudEl.hidden || hudEl.dataset.kind !== kind) {
+      hudEl.dataset.kind = kind;
+      hudEl.innerHTML = '<span class="vh-dot"></span><span class="vh-time"></span><span class="vh-lv">' + '<i></i>'.repeat(7) + '</span><span class="vh-txt"></span>';
+      hudEl.hidden = false;
+      const br = btn.getBoundingClientRect();
+      hudEl.style.left = toolbar.getBoundingClientRect().right + 10 + 'px';
+      hudEl.style.top = br.top + br.height / 2 + 'px';
+    }
+    const transcribing = dict && dict.phase === 'transcribing';
+    hudEl.classList.toggle('busy', !!transcribing);
+    let time = '', txt;
+    if (transcribing) {
+      txt = stt.progress && stt.ready !== prefs.sttModel ? `Descargando el modelo de voz… ${pct(stt.progress)} %` : 'Convirtiendo a texto…';
+    } else if (!cur.t0) txt = 'Abriendo el micrófono…';
+    else if (cur.stopping) txt = 'Guardando…';
+    else {
+      time = fmtDur((performance.now() - cur.t0) / 1000);
+      txt = kind === 'record' ? 'Suelta para guardar' : 'Suelta para transcribir';
+    }
+    hudEl.querySelector('.vh-time').textContent = time;
+    hudEl.querySelector('.vh-txt').textContent = txt;
+  }
+  function hudLevels(lv) {
+    const bars = hudEl.querySelectorAll('.vh-lv i');
+    for (let i = 0; i < bars.length; i++) bars[i].style.height = Math.max(12, (lv[lv.length - bars.length + i] || 0) * 100) + '%';
+    const btn = toolbar.querySelector('.tbtn.holding');
+    if (btn) btn.style.setProperty('--lv', (lv[lv.length - 1] || 0).toFixed(3));
+  }
+  function updateVoiceButton() {
+    const r = toolbar.querySelector('[data-act="record"]');
+    if (r) {
+      r.classList.toggle('rec', !!recState && !recState.quick);
+      r.title = recState ? 'Terminar la grabación' : `Nota de voz${keyHint('voice.record')} — mantén pulsado mientras hablas, o toca para abrir el panel`;
+    }
+    const d = toolbar.querySelector('[data-act="dictate"]');
+    if (d) {
+      d.classList.toggle('rec', !!dict && !dict.quick);
+      d.title = dict ? 'Terminar la transcripción' : `Transcribir voz a texto${keyHint('voice.dictate')} — mantén pulsado mientras hablas, o toca para abrir el panel`;
+    }
+    if (r && d) renderHud();
+  }
+
+  /* ============================ micrófono ============================ */
+  let micDevices = [];   // entradas de audio conocidas (con nombre si hay permiso)
+  const stopStream = (s) => { if (s) for (const tr of s.getTracks()) tr.stop(); };
+  const trackLabel = (s) => { const tr = s && s.getAudioTracks()[0]; return (tr && tr.label) || ''; };
+  const micConstraints = (id) => ({
+    audio: {
+      ...(id ? { deviceId: { exact: id } } : {}),
+      echoCancellation: prefs.micClean, noiseSuppression: prefs.micClean, autoGainControl: prefs.micClean,
+    },
+  });
+  /** Abre el micrófono elegido; si ya no está conectado, avisa y usa el predeterminado. */
+  async function getMicStream(id = prefs.mic) {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw Object.assign(new Error('sin micrófono'), { name: 'NotSupportedError' });
+    try {
+      const s = await navigator.mediaDevices.getUserMedia(micConstraints(id));
+      refreshMicDevices();
+      return s;
+    } catch (err) {
+      if (!id || (err.name !== 'OverconstrainedError' && err.name !== 'NotFoundError')) throw err;
+      toast('El micrófono elegido no está conectado: se usa el predeterminado');
+      return getMicStream('');
+    }
+  }
+  function micErrorMsg(err) {
+    return {
+      NotAllowedError: 'Permite el acceso al micrófono (icono del candado en la barra de Edge)',
+      SecurityError: 'Permite el acceso al micrófono',
+      NotFoundError: 'No se encontró ningún micrófono',
+      NotReadableError: 'El micrófono está ocupado por otra aplicación',
+      NotSupportedError: 'Este navegador no permite usar el micrófono',
+    }[err && err.name] || 'No se pudo abrir el micrófono';
+  }
+  async function refreshMicDevices() {
+    try {
+      const all = await navigator.mediaDevices.enumerateDevices();
+      micDevices = all.filter((d) => d.kind === 'audioinput');
+    } catch { micDevices = []; }
+    if (settingsOpen && settingsTab === 'mic') renderMicOptions();
+  }
+  if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener('devicechange', refreshMicDevices);
+  /** Nombre legible del micrófono (Windows antepone "Predeterminado - " al dispositivo por defecto). */
+  function micName(id) {
+    if (!id) {
+      const def = micDevices.find((d) => d.deviceId === 'default');
+      const name = def && def.label.replace(/^(Predeterminado|Default)\s*-\s*/i, '');
+      return name ? 'Predeterminado: ' + name : 'Micrófono predeterminado';
+    }
+    const d = micDevices.find((x) => x.deviceId === id);
+    return d && d.label ? d.label : 'Micrófono elegido';
+  }
+  /** Medidor de nivel (0–1) en vivo de un stream; devuelve la función para pararlo. */
+  function createMeter(stream, cb) {
+    let ac;
+    try { ac = new AudioContext(); } catch { return () => {}; }
+    const an = ac.createAnalyser();
+    an.fftSize = 1024;
+    ac.createMediaStreamSource(stream).connect(an);
+    const buf = new Float32Array(an.fftSize);
+    let alive = true, raf = 0;
+    const tick = () => {
+      if (!alive) return;
+      an.getFloatTimeDomainData(buf);
+      let sum = 0;
+      for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
+      const db = 20 * Math.log10(Math.sqrt(sum / buf.length) + 1e-8);
+      cb(clamp((db + 58) / 52, 0, 1));
+      raf = requestAnimationFrame(tick);
+    };
+    tick();
+    return () => { alive = false; cancelAnimationFrame(raf); ac.close().catch(() => {}); };
+  }
+
+  /* ============================ notas de voz (grabación) ============================ */
+  let recState = null;
+  const REC_BARS = 48;
+
+  function toggleRecording() { if (recState) stopRecording(false); else startRecording(); }
+
+  /** quick: grabación "mientras se mantiene pulsado" (sin panel, solo la animación del botón). */
+  async function startRecording(quick = false) {
+    if (recState) return;
+    if (dict) { toast('Termina primero la transcripción'); return; }
+    if (!window.MediaRecorder) { toast('Este navegador no puede grabar audio'); return; }
+    if (placing) dropPlacing();
+    if (aiming) finishAim(true);
+    closeFlyout();
+    if (menuOpen) toggleMenu(false);
+    const r = recState = { quick, stream: null, mr: null, chunks: [], levels: [], t0: 0, dur: 0, stopMeter: null, timer: 0, stopping: false, cancelled: false };
+    if (!quick) buildRecordPanel();
+    updateVoiceButton();
+    try {
+      r.stream = await getMicStream();
+    } catch (err) {
+      if (recState === r) { toast(micErrorMsg(err)); r.cancelled = true; finishRecording(r); }
+      return;
+    }
+    if (recState !== r || r.stopping) { stopStream(r.stream); if (recState === r) finishRecording(r); return; }
+    const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4'].find((m) => MediaRecorder.isTypeSupported(m));
+    r.mr = new MediaRecorder(r.stream, mime ? { mimeType: mime, audioBitsPerSecond: 64000 } : undefined);
+    r.mr.ondataavailable = (e) => { if (e.data && e.data.size) r.chunks.push(e.data); };
+    r.mr.onstop = () => finishRecording(r);
+    r.mr.start(1000);
+    r.t0 = performance.now();
+    r.stopMeter = createMeter(r.stream, (lv) => { r.levels.push(lv); renderRecordMeter(r); });
+    r.timer = setInterval(() => renderRecordTime(r), 200);
+    renderRecordPanel(r);
+  }
+  function stopRecording(cancel) {
+    const r = recState;
+    if (!r || r.stopping) return;
+    r.stopping = true;
+    r.cancelled = cancel;
+    r.dur = r.t0 ? (performance.now() - r.t0) / 1000 : 0;
+    renderRecordPanel(r);
+    if (r.mr && r.mr.state !== 'inactive') r.mr.stop();
+    else finishRecording(r); // aún esperando el micrófono: startRecording cerrará el stream
+  }
+  function finishRecording(r) {
+    if (recState !== r) return;
+    recState = null;
+    clearInterval(r.timer);
+    if (r.stopMeter) r.stopMeter();
+    stopStream(r.stream);
+    if (!r.quick) dictEl.hidden = true;
+    updateVoiceButton();
+    if (r.cancelled || !r.chunks.length) return;
+    if (r.dur < 0.5) { toast('La grabación es demasiado corta'); return; }
+    const blob = new Blob(r.chunks, { type: (r.mr && r.mr.mimeType) || 'audio/webm' });
+    const t = createTextNote('', { kind: 'audio', dur: r.dur, peaks: peaksOf(r.levels) });
+    t.mw = t.fs * 13;
+    Store.putAudio({ id: t.id, noteId: note.id, blob }).catch((e) => { console.error(e); toast('No se pudo guardar el audio'); });
+  }
+  /** Reduce los niveles grabados a AUDIO_BARS barras (1–10) para dibujar la forma de onda. */
+  function peaksOf(levels) {
+    if (!levels.length) return Array(AUDIO_BARS).fill(3);
+    const out = [];
+    for (let i = 0; i < AUDIO_BARS; i++) {
+      const a = Math.floor((i * levels.length) / AUDIO_BARS), b = Math.max(a + 1, Math.floor(((i + 1) * levels.length) / AUDIO_BARS));
+      let m = 0;
+      for (let k = a; k < b && k < levels.length; k++) m = Math.max(m, levels[k]);
+      out.push(m);
+    }
+    const top = Math.max(...out, 0.05);
+    return out.map((v) => Math.max(1, Math.round((v / top) * 10)));
+  }
+  function buildRecordPanel() {
+    dictEl.innerHTML = `
+      <div class="dc-head">
+        <span class="dc-pulse"></span><span class="dc-status"></span><span class="rc-time">0:00</span>
+        <span class="dc-mic" title="Cámbialo en ☰ → Configuración"></span>
+      </div>
+      <div class="rc-meter">${'<i></i>'.repeat(REC_BARS)}</div>
+      <div class="dc-actions">
+        <button class="btn ghost" data-a="cancel">Cancelar</button>
+        <button class="btn primary" data-a="ok">Listo</button>
+      </div>`;
+    dictEl.querySelector('[data-a="cancel"]').addEventListener('click', () => stopRecording(true));
+    dictEl.querySelector('[data-a="ok"]').addEventListener('click', () => stopRecording(false));
+    dictEl.hidden = false;
+    renderRecordPanel(recState);
+  }
+  function renderRecordPanel(r) {
+    if (!r || recState !== r) return;
+    if (r.quick) { renderHud(); return; }
+    dictEl.querySelector('.dc-status').textContent = r.stopping ? 'Guardando…' : r.t0 ? 'Grabando nota de voz' : 'Abriendo el micrófono…';
+    dictEl.querySelector('.dc-pulse').classList.toggle('off', r.stopping || !r.t0);
+    dictEl.querySelector('.dc-mic').innerHTML = icon('mic') + `<span>${esc(trackLabel(r.stream) || micName(prefs.mic))}</span>`;
+    renderRecordTime(r);
+  }
+  function renderRecordTime(r) {
+    if (recState !== r) return;
+    if (r.quick) { renderHud(); return; }
+    dictEl.querySelector('.rc-time').textContent = fmtDur(r.stopping ? r.dur : r.t0 ? (performance.now() - r.t0) / 1000 : 0);
+  }
+  function renderRecordMeter(r) {
+    if (recState === r && !r.stopping) drawMeter(r.levels);
+  }
+
+  /* ---- reproducción ---- */
+  let player = null; // { t, audio, url, raf }
+  async function toggleAudio(t) {
+    if (player && player.t === t) {
+      if (player.audio.paused) player.audio.play().catch(() => {}); else player.audio.pause();
+      return;
+    }
+    stopAudio();
+    let rec = null;
+    try { rec = await Store.getAudio(t.id); } catch { /* sin audio */ }
+    if (!rec || !rec.blob) { toast('No se encontró el audio de esta nota'); return; }
+    const url = URL.createObjectURL(rec.blob);
+    const audio = new Audio(url);
+    const p = player = { t, audio, url, raf: 0 };
+    const tick = () => { if (player !== p) return; renderPlayer(); p.raf = requestAnimationFrame(tick); };
+    audio.addEventListener('play', () => { cancelAnimationFrame(p.raf); tick(); });
+    audio.addEventListener('pause', () => { cancelAnimationFrame(p.raf); renderPlayer(); });
+    audio.addEventListener('ended', () => { if (player === p) stopAudio(); });
+    audio.play().catch((e) => { console.error(e); toast('No se pudo reproducir el audio'); stopAudio(); });
+  }
+  function stopAudio() {
+    const p = player;
+    if (!p) return;
+    player = null;
+    cancelAnimationFrame(p.raf);
+    p.audio.pause();
+    URL.revokeObjectURL(p.url);
+    renderPlayer(p.t);
+  }
+  /** Pinta el estado de reproducción (botón, barras recorridas y tiempo) de una nota de voz. */
+  function renderPlayer(t = player && player.t) {
+    const el = t && textEls.get(t.id);
+    if (!el) return;
+    const active = player && player.t === t;
+    const playing = active && !player.audio.paused;
+    const cur = active ? player.audio.currentTime : 0;
+    const prog = active && t.dur ? clamp(cur / t.dur, 0, 1) : 0;
+    const btn = el.querySelector('.an-play');
+    if (btn.dataset.state !== String(playing)) {
+      btn.dataset.state = String(playing);
+      btn.innerHTML = icon(playing ? 'pause' : 'play');
+      btn.title = playing ? 'Pausar' : 'Reproducir';
+    }
+    const bars = el.querySelectorAll('.an-wave i');
+    bars.forEach((b, i) => b.classList.toggle('on', active && (i + 0.5) / bars.length <= prog));
+    el.querySelector('.an-time').textContent = active ? fmtDur(cur) + ' / ' + fmtDur(t.dur) : fmtDur(t.dur);
+  }
+
+  /* ============================ panel de capas ============================ */
+  let layersOpen = false, layersTimer = 0, renamingLayer = false;
+  function buildLayersPanel() {
+    layersEl.innerHTML = `
+      <div class="layers-tab panel" title="Capas">${icon('layers')}<div class="bars"></div><span class="count"></span><span class="tcount" hidden></span></div>
+      <div class="layers-body panel">
+        <div class="lb-head"><span>Capas</span><button class="ibtn" data-act="add" title="Nueva capa de dibujo">${icon('plus')}</button></div>
+        <div class="lb-section"><span>Notas de texto y voz</span><span class="lb-sbtns">
+          <button class="ibtn" data-act="trec" title="Grabar nota de voz">${icon('mic')}</button>
+          <button class="ibtn" data-act="tvoice" title="Transcribir voz a texto">${icon('transcribe')}</button>
+        </span></div>
+        <div class="lb-texts"></div>
+        <div class="lb-section"><span>Dibujo</span></div>
+        <div class="lb-list"></div>
+        <div class="lb-foot">
+          <div class="fly-row"><span class="fly-label">Opacidad de la capa</span><span class="val" data-out="lop"></span></div>
+          <input type="range" class="range" data-k="lop" min="0" max="100">
+          <div class="lb-actions">
+            <button class="ibtn" data-act="up" title="Subir capa">${icon('up')}</button>
+            <button class="ibtn" data-act="down" title="Bajar capa">${icon('down')}</button>
+            <button class="ibtn" data-act="clear" title="Vaciar capa">${icon('broom')}</button>
+            <button class="ibtn" data-act="del" title="Eliminar capa">${icon('trash')}</button>
+          </div>
+        </div>
+        <div class="lb-section"><span>Imágenes · debajo del dibujo</span><button class="ibtn" data-act="addimg" title="Agregar imagen">${icon('plus')}</button></div>
+        <div class="lb-imgs"></div>
+      </div>`;
+    layersEl.addEventListener('pointerenter', (e) => { if (e.pointerType !== 'touch') { clearTimeout(layersTimer); setLayersOpen(true); } });
+    layersEl.addEventListener('pointerleave', (e) => {
+      if (e.pointerType === 'touch') return;
+      clearTimeout(layersTimer);
+      layersTimer = setTimeout(() => { if (!renamingLayer) setLayersOpen(false); }, 380);
+    });
+    layersEl.querySelector('.layers-tab').addEventListener('click', () => setLayersOpen(true));
+    const body = layersEl.querySelector('.layers-body');
+    body.querySelector('[data-act="add"]').addEventListener('click', addLayer);
+    body.querySelector('[data-act="tvoice"]').addEventListener('click', () => { setLayersOpen(false); startDictation(null); });
+    body.querySelector('[data-act="trec"]').addEventListener('click', () => { setLayersOpen(false); startRecording(); });
+    body.querySelector('[data-act="addimg"]').addEventListener('click', pickImage);
+    body.querySelector('.lb-imgs').addEventListener('click', (e) => {
+      const row = e.target.closest('.irow');
+      const im = row && note.images.find((x) => x.id === row.dataset.id);
+      if (!im) return;
+      if (e.target.closest('.ieye')) {
+        const before = imgState(im);
+        im.visible = !im.visible;
+        if (!im.visible && selectedImage === im) selectImage(null);
+        requestRender();
+        commitImgState(im, before);
+      } else if (e.target.closest('.idel')) deleteImage(im);
+      else {
+        // seleccionar para moverla, redimensionarla o cambiar su opacidad
+        if (!im.visible) { const before = imgState(im); im.visible = true; commitImgState(im, before); requestRender(); }
+        goToImage(im);
+        selectImage(selectedImage === im ? null : im);
+      }
+    });
+    body.querySelector('.lb-texts').addEventListener('click', (e) => {
+      const row = e.target.closest('.trow');
+      if (!row) return;
+      const t = textById(row.dataset.id);
+      if (!t) return;
+      if (e.target.closest('.teye')) {
+        t.visible = !t.visible;
+        if (!t.visible && selectedText === t) selectedText = null;
+        renderTexts(); renderLayersPanel(); scheduleSave(true);
+      } else if (e.target.closest('.tdel')) deleteText(t);
+      else goToText(t);
+    });
+    body.querySelector('[data-act="up"]').addEventListener('click', () => moveLayer(1));
+    body.querySelector('[data-act="down"]').addEventListener('click', () => moveLayer(-1));
+    body.querySelector('[data-act="clear"]').addEventListener('click', clearLayer);
+    body.querySelector('[data-act="del"]').addEventListener('click', () => deleteLayer(activeLayer()));
+    const lop = body.querySelector('[data-k="lop"]');
+    lop.addEventListener('input', () => {
+      const l = activeLayer();
+      l.opacity = +lop.value / 100;
+      layerCanvases.get(l.id).style.opacity = l.opacity;
+      body.querySelector('[data-out="lop"]').textContent = lop.value + '%';
+      setRangeFill(lop);
+      scheduleSave(true);
+    });
+    const list = body.querySelector('.lb-list');
+    list.addEventListener('click', (e) => {
+      const row = e.target.closest('.layer');
+      if (!row) return;
+      const l = note.layers.find((x) => x.id === row.dataset.id);
+      if (!l) return;
+      if (e.target.closest('.eye')) {
+        l.visible = !l.visible;
+        syncLayerCanvases(); requestRender(); scheduleSave(true);
+      } else if (e.target.closest('.ldel')) {
+        deleteLayer(l); return;
+      } else if (!e.target.closest('input')) {
+        note.activeLayerId = l.id; scheduleSave(false);
+      }
+      renderLayersPanel();
+    });
+    list.addEventListener('dblclick', (e) => {
+      const name = e.target.closest('.lname');
+      if (!name) return;
+      const l = note.layers.find((x) => x.id === name.closest('.layer').dataset.id);
+      inlineRename(name, l.name, (v) => { l.name = v; scheduleSave(true); renderLayersPanel(); }, (on) => { renamingLayer = on; });
+    });
+  }
+  function setLayersOpen(open) {
+    if (layersOpen === open) return;
+    layersOpen = open;
+    layersEl.classList.toggle('open', open);
+    if (open) { renderLayersPanel(); }
+  }
+  function renderLayersPanel() {
+    if (!note) return;
+    const active = activeLayer();
+    // pestaña plegada
+    const bars = layersEl.querySelector('.layers-tab .bars');
+    bars.innerHTML = note.layers.slice(-8).map((l) => `<i class="${l === active ? 'on' : ''} ${l.visible ? '' : 'off'}"></i>`).join('');
+    layersEl.querySelector('.layers-tab .count').textContent = note.layers.length;
+    const texts = note.texts.filter((t) => !t._placing);
+    const tcount = layersEl.querySelector('.layers-tab .tcount');
+    tcount.hidden = !texts.length;
+    tcount.innerHTML = icon('type') + texts.length;
+    // notas de texto (más recientes arriba: se dibujan por encima de todo)
+    layersEl.querySelector('.lb-texts').innerHTML = texts.length ? texts.slice().reverse().map((t) => `
+      <div class="trow ${t.visible ? '' : 'off'}" data-id="${t.id}" title="Ir a la nota">
+        <button class="ibtn teye" title="${t.visible ? 'Ocultar' : 'Mostrar'}">${icon(t.visible ? 'eye' : 'eyeOff')}</button>
+        <span class="tchip">${icon(isAudio(t) ? 'mic' : 'type')}</span>
+        <span class="tsnip">${isAudio(t) ? 'Nota de voz · ' + fmtDur(t.dur) : esc(t.text.replace(/\s+/g, ' '))}</span>
+        <button class="ibtn tdel" title="Eliminar nota">${icon('trash')}</button>
+      </div>`).join('')
+      : '<div class="lb-hint">Graba una nota de voz o transcribe lo que digas.</div>';
+    // lista de capas de dibujo
+    const list = layersEl.querySelector('.lb-list');
+    list.innerHTML = note.layers.slice().reverse().map((l) => `
+      <div class="layer ${l === active ? 'active' : ''} ${l.visible ? '' : 'hidden-layer'}" data-id="${l.id}">
+        <button class="ibtn eye" title="${l.visible ? 'Ocultar' : 'Mostrar'}">${icon(l.visible ? 'eye' : 'eyeOff')}</button>
+        <canvas class="lthumb"></canvas>
+        <span class="lname" title="Doble clic para renombrar">${esc(l.name)}</span>
+        <button class="ibtn ldel" title="Eliminar capa" ${note.layers.length < 2 ? 'disabled' : ''}>${icon('trash')}</button>
+      </div>`).join('');
+    // imágenes (la de arriba de la lista se dibuja encima de las demás)
+    const imgs = layersEl.querySelector('.lb-imgs');
+    imgs.innerHTML = note.images.length ? note.images.slice().reverse().map((im) => `
+      <div class="layer irow ${im === selectedImage ? 'active' : ''} ${im.visible ? '' : 'hidden-layer'}" data-id="${im.id}" title="Tocar para mover, redimensionar o cambiar la opacidad">
+        <button class="ibtn ieye" title="${im.visible ? 'Ocultar' : 'Mostrar'}">${icon(im.visible ? 'eye' : 'eyeOff')}</button>
+        <canvas class="lthumb ithumb"></canvas>
+        <span class="lname">${esc(im.name)}<small>${Math.round(im.opacity * 100)} %</small></span>
+        <button class="ibtn ldel idel" title="Eliminar imagen">${icon('trash')}</button>
+      </div>`).join('')
+      : '<div class="lb-hint">Agrega una imagen para usarla como lienzo o referencia.</div>';
+    for (const c of imgs.querySelectorAll('.ithumb')) {
+      const im = note.images.find((x) => x.id === c.closest('.irow').dataset.id), d = dpr();
+      c.width = 46 * d; c.height = 32 * d;
+      const cached = im && imgCache.get(im.id);
+      if (!cached || !cached.bmp) { if (im && !cached) loadImage(im.id); continue; }
+      const k = Math.min((46 * d) / cached.bmp.width, (32 * d) / cached.bmp.height);
+      const w = cached.bmp.width * k, h = cached.bmp.height * k;
+      c.getContext('2d').drawImage(cached.bmp, (46 * d - w) / 2, (32 * d - h) / 2, w, h);
+    }
+    const body = layersEl.querySelector('.layers-body');
+    const lop = body.querySelector('[data-k="lop"]');
+    lop.value = Math.round(active.opacity * 100);
+    body.querySelector('[data-out="lop"]').textContent = lop.value + '%';
+    setRangeFill(lop);
+    const idx = note.layers.indexOf(active);
+    body.querySelector('[data-act="up"]').disabled = idx >= note.layers.length - 1;
+    body.querySelector('[data-act="down"]').disabled = idx <= 0;
+    body.querySelector('[data-act="del"]').disabled = note.layers.length < 2;
+    body.querySelector('[data-act="clear"]').disabled = !active.strokes.length;
+    if (layersOpen) drawLayerThumbs();
+  }
+  let thumbsTimer = 0;
+  function scheduleLayerThumbs() { clearTimeout(thumbsTimer); thumbsTimer = setTimeout(drawLayerThumbs, 250); }
+  function drawLayerThumbs() {
+    if (!layersOpen || !note) return;
+    const b = contentBounds(note, false);
+    const d = dpr();
+    for (const c of layersEl.querySelectorAll('.lb-list .lthumb')) {
+      const l = note.layers.find((x) => x.id === c.closest('.layer').dataset.id);
+      const W = 46, H = 32;
+      c.width = W * d; c.height = H * d;
+      if (!l || !b) continue;
+      const ctx = c.getContext('2d');
+      drawStrokes(ctx, l.strokes, fitView(b, W, H, 3), W, H, d);
+    }
+  }
+  function nextLayerName() {
+    let n = note.layers.length + 1;
+    for (const l of note.layers) { const m = /^Capa (\d+)$/.exec(l.name); if (m) n = Math.max(n, +m[1] + 1); }
+    return 'Capa ' + n;
+  }
+  function addLayer() {
+    const layer = makeLayer(nextLayerName());
+    const index = note.layers.indexOf(activeLayer()) + 1;
+    note.layers.splice(index, 0, layer);
+    note.activeLayerId = layer.id;
+    pushHistory({ type: 'addLayer', layer, index });
+    syncLayerCanvases(); renderLayersPanel(); requestRender(); scheduleSave(true);
+  }
+  function deleteLayer(layer) {
+    if (note.layers.length < 2) { toast('Debe quedar al menos una capa'); return; }
+    const index = note.layers.indexOf(layer);
+    detachLayer(layer);
+    pushHistory({ type: 'deleteLayer', layer, index });
+    syncLayerCanvases(); renderLayersPanel(); requestRender(); scheduleSave(true);
+    toast(`"${layer.name}" eliminada · Ctrl+Z para deshacer`);
+  }
+  function clearLayer() {
+    const layer = activeLayer();
+    if (!layer.strokes.length) return;
+    pushHistory({ type: 'clear', layer, strokes: layer.strokes.slice() });
+    layer.strokes = [];
+    renderLayersPanel(); requestLayer(layer); scheduleSave(true);
+    toast('Capa vaciada · Ctrl+Z para deshacer');
+  }
+  function moveLayer(dir) {
+    const layer = activeLayer();
+    const from = note.layers.indexOf(layer), to = from + dir;
+    if (to < 0 || to >= note.layers.length) return;
+    note.layers.splice(from, 1);
+    note.layers.splice(to, 0, layer);
+    pushHistory({ type: 'moveLayer', layer, from, to });
+    syncLayerCanvases(); renderLayersPanel(); scheduleSave(true);
+  }
+
+  /* ============================ renombrar en línea ============================ */
+  function inlineRename(el, value, commit, onState) {
+    const input = document.createElement('input');
+    input.className = 'rename';
+    input.value = value;
+    el.replaceWith(input);
+    onState && onState(true);
+    input.focus(); input.select();
+    let done = false;
+    const finish = (ok) => {
+      if (done) return;
+      done = true;
+      onState && onState(false);
+      const v = input.value.trim();
+      if (ok && v && v !== value) commit(v);
+      else input.replaceWith(el);
+    };
+    input.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Enter') finish(true);
+      if (e.key === 'Escape') finish(false);
+    });
+    input.addEventListener('blur', () => finish(true));
+    input.addEventListener('click', (e) => e.stopPropagation());
+  }
+
+  /* ============================ menú y lista de notas ============================ */
+  let menuOpen = false;
+  function buildMenu() {
+    menuBtn.innerHTML = '<span class="bars"><i></i><i></i><i></i></span>';
+    menuEl.innerHTML = `
+      <div class="panel menu-options">
+        <button class="mi" data-act="new">${icon('filePlus')}<span>Nueva nota</span><kbd data-key="note.new"></kbd></button>
+        <button class="mi" data-act="fit">${icon('fit')}<span>Ajustar a contenido</span><kbd data-key="view.fit"></kbd></button>
+        <button class="mi" data-act="png">${icon('image')}<span>Exportar como imagen</span><kbd data-key="export.png"></kbd></button>
+        <div class="msep"></div>
+        <div class="mrow"><span>Fondo</span><div class="seg small" data-pref="bg"><button data-v="none">Liso</button><button data-v="dots">Puntos</button><button data-v="grid">Cuadrícula</button></div></div>
+        <div class="mrow"><span>Tema</span><div class="seg small" data-pref="theme"><button data-v="light">Claro</button><button data-v="dark">Oscuro</button></div></div>
+        <div class="msep"></div>
+        <button class="mi" data-act="backup">${icon('download')}<span>Guardar copia de seguridad</span></button>
+        <button class="mi" data-act="restore">${icon('upload')}<span>Restaurar copia</span></button>
+        <div class="msep"></div>
+        <button class="mi" data-act="settings">${icon('settings')}<span>Configuración</span><kbd data-key="ui.settings"></kbd></button>
+      </div>
+      <div class="panel notes-panel">
+        <div class="np-head"><span>Notas<small></small></span><button class="ibtn" data-act="new" title="Nueva nota">${icon('plus')}</button></div>
+        <label class="np-search">${icon('search')}<input type="text" placeholder="Buscar notas"></label>
+        <div class="np-list"></div>
+      </div>`;
+    menuBtn.addEventListener('click', () => toggleMenu(!menuOpen));
+    for (const b of menuEl.querySelectorAll('[data-act]')) {
+      b.addEventListener('click', () => {
+        const act = b.dataset.act;
+        if (act === 'new') { toggleMenu(false); newNote(); }
+        else if (act === 'fit') { toggleMenu(false); fitContent(); }
+        else if (act === 'png') { toggleMenu(false); exportPNG(); }
+        else if (act === 'backup') exportBackup();
+        else if (act === 'restore') $('#importInput').click();
+        else if (act === 'settings') { toggleMenu(false); openSettings(); }
+      });
+    }
+    for (const seg of menuEl.querySelectorAll('.seg[data-pref]')) {
+      for (const b of seg.querySelectorAll('button')) b.addEventListener('click', () => {
+        const k = seg.dataset.pref;
+        if (k === 'theme') setTheme(b.dataset.v);
+        else { prefs[k] = b.dataset.v; savePrefs(); requestRender(); }
+        updateMenuSegs();
+      });
+    }
+    menuEl.querySelector('.np-search input').addEventListener('input', renderNotesList);
+    const list = menuEl.querySelector('.np-list');
+    list.addEventListener('click', (e) => {
+      const item = e.target.closest('.note-item');
+      if (!item || e.target.closest('input')) return;
+      const id = item.dataset.id;
+      if (e.target.closest('.del')) { removeNote(id); return; }
+      if (e.target.closest('.ren')) {
+        const nameEl = item.querySelector('.name');
+        const m = id === note.id ? note : metaCache.find((x) => x.id === id);
+        inlineRename(nameEl, m.name, (v) => renameNote(id, v));
+        return;
+      }
+      if (id !== note.id) openNote(id);
+      toggleMenu(false);
+    });
+    $('#importInput').addEventListener('change', importBackup);
+    updateMenuSegs();
+    updateMenuKeys();
+  }
+  function updateMenuKeys() {
+    for (const k of menuEl.querySelectorAll('kbd[data-key]')) {
+      const c = (prefs.keys[k.dataset.key] || [])[0];
+      k.textContent = c ? comboLabel(c) : '';
+    }
+  }
+  function updateMenuSegs() {
+    for (const seg of menuEl.querySelectorAll('.seg[data-pref]')) {
+      for (const b of seg.querySelectorAll('button')) b.classList.toggle('on', prefs[seg.dataset.pref] === b.dataset.v);
+    }
+  }
+  async function toggleMenu(open) {
+    menuOpen = open;
+    menuEl.classList.toggle('open', open);
+    menuEl.setAttribute('aria-hidden', String(!open));
+    menuBtn.classList.toggle('open', open);
+    if (open) {
+      closeFlyout();
+      renderNotesList();
+      try { metaCache = await Store.allMeta(); } catch { /* usar caché */ }
+      if (menuOpen) renderNotesList();
+    } else {
+      const s = menuEl.querySelector('.np-search input');
+      if (s) s.value = '';
+    }
+  }
+  function relTime(t) {
+    const diff = (Date.now() - t) / 1000;
+    if (diff < 45) return 'ahora';
+    const rtf = new Intl.RelativeTimeFormat('es', { numeric: 'auto' });
+    if (diff < 3600) return rtf.format(-Math.round(diff / 60), 'minute');
+    if (diff < 86400) return rtf.format(-Math.round(diff / 3600), 'hour');
+    if (diff < 7 * 86400) return rtf.format(-Math.round(diff / 86400), 'day');
+    return new Date(t).toLocaleDateString('es', { day: 'numeric', month: 'short', year: 'numeric' });
+  }
+  function renderNotesList() {
+    const list = menuEl.querySelector('.np-list');
+    const q = menuEl.querySelector('.np-search input').value.trim().toLowerCase();
+    const items = metaCache.filter((m) => m.id !== note.id);
+    items.push({ id: note.id, name: note.name, updated: note.updated, thumb: note.thumb });
+    items.sort((a, b) => b.updated - a.updated);
+    const shown = items.filter((m) => !q || m.name.toLowerCase().includes(q));
+    menuEl.querySelector('.np-head small').textContent = ' ' + items.length;
+    list.innerHTML = shown.length ? shown.map((m) => `
+      <div class="note-item ${m.id === note.id ? 'current' : ''}" data-id="${m.id}">
+        ${m.thumb ? `<img class="thumb" src="${m.thumb}" alt="">` : '<div class="thumb"></div>'}
+        <div class="meta"><div class="name">${esc(m.name)}</div><div class="date">${m.id === note.id ? 'Abierta · ' : ''}${relTime(m.updated)}</div></div>
+        <div class="acts">
+          <button class="ibtn ren" title="Renombrar">${icon('edit')}</button>
+          <button class="ibtn del" title="Eliminar nota">${icon('trash')}</button>
+        </div>
+      </div>`).join('') : '<div class="np-empty">No hay notas que coincidan</div>';
+  }
+
+  /* ---- operaciones de notas ---- */
+  /** Cierra lo pendiente de la nota actual antes de cambiar de nota. */
+  function leaveNote() {
+    if (placing) dropPlacing();
+    if (aiming) finishAim(true);
+    if (dict) stopDictation(true);
+    if (recState) stopRecording(true);
+    stopAudio();
+    if (document.activeElement && document.activeElement.isContentEditable) document.activeElement.blur();
+  }
+  function setNote(n) {
+    note = n;
+    view = n.view;
+    live = null;
+    history.undo.length = 0; history.redo.length = 0;
+    for (const c of layerCanvases.values()) c.remove();
+    layerCanvases.clear();
+    for (const el of textEls.values()) el.remove();
+    textEls.clear();
+    selectedText = null; placing = null; textDrag = null; aiming = null; resizeDrag = null; tipDrag = null;
+    imgDrag = null; selectImage(null);
+    syncLayerCanvases();
+    renderLayersPanel();
+    updateUndoButtons();
+    updateTitle();
+    prefs.lastNoteId = n.id; savePrefs();
+    requestRender();
+    if (menuOpen) renderNotesList();
+  }
+  async function newNote() {
+    leaveNote();
+    await saveNow();
+    setNote(createNote());
+  }
+  async function openNote(id) {
+    leaveNote();
+    await saveNow();
+    try {
+      const [meta, data] = await Promise.all([Store.getMeta(id), Store.getData(id)]);
+      if (!meta || !data) throw new Error('nota no encontrada');
+      const n = hydrateNote(meta, data);
+      setNote(n);
+      // sin historial de deshacer, las grabaciones que la nota ya no usa sobran
+      Store.delAudioOfNote(n.id, new Set([...n.texts.filter(isAudio).map((t) => t.id), ...n.images.map((im) => im.id)])).catch(() => {});
+      return true;
+    } catch (e) {
+      console.error(e);
+      toast('No se pudo abrir la nota');
+      return false;
+    }
+  }
+  async function renameNote(id, name) {
+    if (id === note.id) { note.name = name; updateTitle(); note.dirty = true; await saveNow(); }
+    else {
+      const m = metaCache.find((x) => x.id === id);
+      const data = await Store.getData(id);
+      if (m && data) { m.name = name; await Store.put(m, data); }
+    }
+    renderNotesList();
+  }
+  async function removeNote(id) {
+    const m = id === note.id ? note : metaCache.find((x) => x.id === id);
+    if (!m || !confirm(`¿Eliminar "${m.name}"?\nEsta acción no se puede deshacer.`)) return;
+    await saving;
+    if (id === note.id) leaveNote();
+    await Store.del(id);
+    await Store.delAudioOfNote(id).catch(() => {});
+    metaCache = metaCache.filter((x) => x.id !== id);
+    if (id === note.id) {
+      note.dirty = false; note.viewDirty = false; note.persisted = false;
+      const next = metaCache.slice().sort((a, b) => b.updated - a.updated)[0];
+      if (next) await openNote(next.id); else setNote(createNote());
+    }
+    renderNotesList();
+  }
+  function updateTitle() { titleEl.textContent = note.name; document.title = note.name + ' — Peniwiser'; }
+  titleEl.addEventListener('click', () => {
+    if (titleEl.isContentEditable) return;
+    titleEl.contentEditable = 'true';
+    titleEl.focus();
+    const r = document.createRange(); r.selectNodeContents(titleEl);
+    const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
+  });
+  const commitTitle = (ok) => {
+    if (!titleEl.isContentEditable) return;
+    titleEl.contentEditable = 'false';
+    const v = titleEl.textContent.trim();
+    if (ok && v && v !== note.name) renameNote(note.id, v);
+    else updateTitle();
+  };
+  titleEl.addEventListener('keydown', (e) => {
+    e.stopPropagation();
+    if (e.key === 'Enter') { e.preventDefault(); commitTitle(true); }
+    if (e.key === 'Escape') commitTitle(false);
+  });
+  titleEl.addEventListener('blur', () => commitTitle(true));
+
+  /* ---- exportar / copias ---- */
+  function download(blob, name) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  }
+  const blobToDataURL = (blob) => new Promise((res, rej) => {
+    const r = new FileReader();
+    r.onload = () => res(r.result);
+    r.onerror = () => rej(r.error);
+    r.readAsDataURL(blob);
+  });
+  const safeName = (s) => s.replace(/[\\/:*?"<>|]+/g, '-').trim() || 'nota';
+  async function exportPNG() {
+    await loadAllImages(note);
+    const b = contentBounds(note);
+    if (!b) { toast('La nota está vacía'); return; }
+    const pad = 48, maxSide = 8192;
+    let s = view.scale * 2;
+    const bw = b[2] - b[0], bh = b[3] - b[1];
+    s = Math.min(s, (maxSide - 2 * pad) / Math.max(bw, bh, 1e-300));
+    const W = Math.max(1, Math.ceil(bw * s + 2 * pad)), H = Math.max(1, Math.ceil(bh * s + 2 * pad));
+    const c = document.createElement('canvas');
+    c.width = W; c.height = H;
+    composeNote(note, c.getContext('2d'), { scale: s, x: pad - b[0] * s, y: pad - b[1] * s }, W, H, colors.board);
+    c.toBlob((blob) => blob ? download(blob, safeName(note.name) + '.png') : toast('No se pudo exportar'), 'image/png');
+  }
+  async function exportBackup() {
+    await saveNow();
+    const metas = await Store.allMeta();
+    const notes = [];
+    for (const m of metas) {
+      const data = await Store.getData(m.id);
+      const used = new Set([...(data.texts || []).filter(isAudio).map((t) => t.id), ...(data.images || []).map((im) => im.id)]);
+      const audio = [];
+      for (const a of await Store.audioOfNote(m.id)) if (used.has(a.id) && a.blob) audio.push({ id: a.id, data: await blobToDataURL(a.blob) });
+      notes.push({ meta: m, data, audio });
+    }
+    const blob = new Blob([JSON.stringify({ app: 'peniwiser', version: 2, exported: Date.now(), notes })], { type: 'application/json' });
+    const d = new Date();
+    download(blob, `peniwiser-copia-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.json`);
+    toast(`Copia guardada (${notes.length} notas)`);
+  }
+  async function importBackup(e) {
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const json = JSON.parse(await file.text());
+      if (json.app !== 'peniwiser' || !Array.isArray(json.notes)) throw new Error('formato');
+      await saveNow();
+      const existing = new Set((await Store.allMeta()).map((m) => m.id));
+      let count = 0;
+      for (const { meta, data, audio } of json.notes) {
+        if (!meta || !data) continue;
+        let id = meta.id;
+        const remap = new Map(); // al duplicar una nota existente, sus audios e imágenes necesitan ids nuevos
+        if (existing.has(id)) {
+          id = uid(); meta.name += ' (restaurada)';
+          const fresh = (o) => { const nid = uid(); remap.set(o.id, nid); return { ...o, id: nid }; };
+          data.texts = (data.texts || []).map((t) => (isAudio(t) ? fresh(t) : t));
+          data.images = (data.images || []).map(fresh);
+        }
+        await Store.put({ ...meta, id }, { ...data, id });
+        for (const a of audio || []) {
+          try {
+            const blob = await (await fetch(a.data)).blob();
+            await Store.putAudio({ id: remap.get(a.id) || a.id, noteId: id, blob });
+          } catch (err) { console.warn('audio no restaurado', err); }
+        }
+        count++;
+      }
+      metaCache = await Store.allMeta();
+      renderNotesList();
+      toast(`${count} notas restauradas`);
+    } catch (err) {
+      console.error(err);
+      toast('El archivo no es una copia válida de Peniwiser');
+    }
+  }
+
+  /* ============================ tema ============================ */
+  function setTheme(t) {
+    const prev = prefs.theme;
+    prefs.theme = t;
+    // la tinta por defecto cambia con el fondo para seguir siendo visible
+    if (prev !== t) {
+      const from = t === 'dark' ? INK_LIGHT : INK_DARK, to = t === 'dark' ? INK_DARK : INK_LIGHT;
+      for (const k of ['pen', 'brush']) if (prefs.tools[k].color.toLowerCase() === from) prefs.tools[k].color = to;
+    }
+    savePrefs();
+    applyTheme();
+  }
+  function applyTheme() {
+    document.documentElement.dataset.theme = prefs.theme;
+    // color elegido para las flechas (si no, el gris del tema que define el CSS)
+    if (prefs.ptrColor) document.documentElement.style.setProperty('--ptr', prefs.ptrColor);
+    else document.documentElement.style.removeProperty('--ptr');
+    readColors();
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.content = colors.board;
+    if (note) { updateToolbar(); requestRender(); note.thumb = null; }
+  }
+
+  /* ============================ teclado ============================ */
+  /*
+   * Todo lo que se puede asignar a una tecla o a un botón (de la tablet, del ratón…).
+   * Las acciones "hold" duran mientras se mantiene pulsado: down() al pulsar, up() al soltar.
+   */
+  const center = () => [innerWidth / 2, innerHeight / 2];
+  let holdEraserPrev = null;
+  const ACTIONS = [
+    { id: 'tool.pen', group: 'Herramientas', label: 'Lápiz', run: () => pickTool('pen') },
+    { id: 'tool.brush', group: 'Herramientas', label: 'Pincel', run: () => pickTool('brush') },
+    { id: 'tool.eraser', group: 'Herramientas', label: 'Borrador', run: () => pickTool('eraser') },
+    { id: 'tool.swap', group: 'Herramientas', label: 'Volver a la herramienta anterior', run: () => pickTool(prevTool && prevTool !== prefs.tool ? prevTool : prefs.tool === 'pen' ? 'eraser' : 'pen') },
+    {
+      id: 'hold.eraser', group: 'Herramientas', label: 'Borrador mientras se mantiene', hold: true,
+      down: () => { if (prefs.tool !== 'eraser') { holdEraserPrev = prefs.tool; pickTool('eraser'); } },
+      up: () => { if (holdEraserPrev && prefs.tool === 'eraser') pickTool(holdEraserPrev); holdEraserPrev = null; },
+    },
+    { id: 'size.down', group: 'Herramientas', label: 'Reducir diámetro', repeat: true, run: () => changeSize(-1) },
+    { id: 'size.up', group: 'Herramientas', label: 'Aumentar diámetro', repeat: true, run: () => changeSize(1) },
+    { id: 'voice.record', group: 'Voz', label: 'Nota de voz (mantén pulsado, o toca para el panel)', hold: true, down: () => voiceDown('record'), up: () => voiceUp('record') },
+    { id: 'voice.dictate', group: 'Voz', label: 'Transcribir voz (mantén pulsado, o toca para el panel)', hold: true, down: () => voiceDown('dictate'), up: () => voiceUp('dictate') },
+    { id: 'edit.undo', group: 'Edición', label: 'Deshacer', repeat: true, run: undo },
+    { id: 'edit.redo', group: 'Edición', label: 'Rehacer', repeat: true, run: redo },
+    {
+      id: 'hold.zoomwheel', group: 'Vista', label: 'Rueda de zoom mientras se mantiene (gira el lápiz alrededor)', hold: true,
+      down: () => wheelDown(lastPointer.x, lastPointer.y), up: () => wheelUp(),
+    },
+    {
+      id: 'hold.pan', group: 'Vista', label: 'Mover la pizarra mientras se mantiene', hold: true,
+      down: () => { panKey = true; board.classList.add('pan-ready'); cursorEl.hidden = true; },
+      up: () => { panKey = false; board.classList.remove('pan-ready'); },
+    },
+    { id: 'view.zoomIn', group: 'Vista', label: 'Acercar', repeat: true, run: () => zoomAt(...center(), 1.25) },
+    { id: 'view.zoomOut', group: 'Vista', label: 'Alejar', repeat: true, run: () => zoomAt(...center(), 0.8) },
+    { id: 'view.reset', group: 'Vista', label: 'Zoom al 100 %', run: resetZoom },
+    { id: 'view.fit', group: 'Vista', label: 'Ajustar a contenido', run: fitContent },
+    { id: 'note.new', group: 'Notas y capas', label: 'Nueva nota', run: () => newNote() },
+    { id: 'layer.new', group: 'Notas y capas', label: 'Nueva capa', run: addLayer },
+    { id: 'image.add', group: 'Notas y capas', label: 'Agregar imagen', run: pickImage },
+    { id: 'export.png', group: 'Notas y capas', label: 'Exportar como imagen', run: exportPNG },
+    { id: 'ui.menu', group: 'Interfaz', label: 'Abrir / cerrar el menú', run: () => toggleMenu(!menuOpen) },
+    { id: 'ui.layers', group: 'Interfaz', label: 'Abrir / cerrar el panel de capas', run: () => setLayersOpen(!layersOpen) },
+    { id: 'ui.theme', group: 'Interfaz', label: 'Cambiar tema claro / oscuro', run: () => { setTheme(prefs.theme === 'dark' ? 'light' : 'dark'); updateMenuSegs(); } },
+    { id: 'ui.settings', group: 'Interfaz', label: 'Configuración', run: () => openSettings() },
+  ];
+  const ACTION_BY_ID = Object.fromEntries(ACTIONS.map((a) => [a.id, a]));
+
+  function pickTool(t) {
+    selectTool(t);
+    if (flyoutTool) openFlyout(t);
+    if (!cursorEl.hidden) moveCursor(lastPointer.x, lastPointer.y);
+  }
+  function changeSize(dir) {
+    const s = prefs.tools[prefs.tool];
+    s.size = clamp(rangeToSize(sizeToRange(s.size) + dir * 60), SIZE_MIN, SIZE_MAX);
+    savePrefs(); refreshFlyout();
+    if (!cursorEl.hidden) moveCursor(lastPointer.x, lastPointer.y);
+    toast(`${TOOL_INFO[prefs.tool].label}: ${s.size} px`);
+  }
+
+  /* ---- combinaciones: "Ctrl+Alt+Shift+KeyZ", "Mouse3"… ---- */
+  const MOD_CODES = /^(Control|Shift|Alt|Meta|OS)(Left|Right)?$|^AltGraph$/;
+  function comboOf(e, code) {
+    const m = [];
+    if (e.ctrlKey) m.push('Ctrl');
+    if (e.altKey) m.push('Alt');
+    if (e.shiftKey) m.push('Shift');
+    if (e.metaKey) m.push('Win');
+    m.push(code);
+    return m.join('+');
+  }
+  let keyIndex = new Map();
+  function rebuildKeyIndex() {
+    keyIndex = new Map();
+    for (const a of ACTIONS) for (const c of prefs.keys[a.id] || []) keyIndex.set(c, a.id);
+  }
+  let layoutMap = null; // carácter real de cada tecla según la distribución del teclado
+  if (navigator.keyboard && navigator.keyboard.getLayoutMap) {
+    navigator.keyboard.getLayoutMap().then((m) => { layoutMap = m; refreshKeyHints(); }).catch(() => {});
+  }
+  const KEY_NAMES = {
+    Space: 'Espacio', Enter: 'Intro', Backspace: 'Retroceso', Delete: 'Supr', Insert: 'Insert', Home: 'Inicio', End: 'Fin',
+    PageUp: 'RePág', PageDown: 'AvPág', ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', Tab: 'Tab',
+    Escape: 'Esc', CapsLock: 'Bloq Mayús', ContextMenu: 'Menú', Pause: 'Pausa', ScrollLock: 'Bloq Despl', PrintScreen: 'Impr Pant',
+    NumpadAdd: 'Num +', NumpadSubtract: 'Num −', NumpadMultiply: 'Num *', NumpadDivide: 'Num /', NumpadEnter: 'Num Intro', NumpadDecimal: 'Num .',
+    Mouse3: 'Botón Atrás', Mouse4: 'Botón Adelante',
+  };
+  const US_PUNCT = { Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']', Backslash: '\\', Semicolon: ';', Quote: "'", Comma: ',', Period: '.', Slash: '/', Backquote: '`', IntlBackslash: '<' };
+  function keyName(code) {
+    if (KEY_NAMES[code]) return KEY_NAMES[code];
+    let m;
+    if ((m = /^Numpad(\d)$/.exec(code))) return 'Num ' + m[1];
+    if (/^F\d+$/.test(code)) return code;
+    const ch = layoutMap && layoutMap.get(code);
+    if (ch && ch.trim()) return ch.toUpperCase();
+    if ((m = /^(Key|Digit)(.)$/.exec(code))) return m[2];
+    return US_PUNCT[code] || code;
+  }
+  const comboLabel = (c) => c.split('+').map((p) => (p === 'Ctrl' || p === 'Alt' || p === 'Shift' || p === 'Win' ? p : keyName(p))).join('+');
+  const keyHint = (id) => { const c = (prefs.keys[id] || [])[0]; return c ? ` (${comboLabel(c)})` : ''; };
+  function refreshKeyHints() {
+    buildToolbar();
+    updateUndoButtons();
+    updateMenuKeys();
+    if (settingsOpen && settingsTab === 'keys') renderKeysTab();
+  }
+
+  /* ---- ejecución ---- */
+  const holds = new Map(); // combinación mantenida -> acción
+  function runAction(id, combo, repeat) {
+    const a = ACTION_BY_ID[id];
+    if (!a) return;
+    if (a.hold) {
+      if (holds.has(combo)) return;
+      holds.set(combo, a);
+      a.down();
+    } else if (!repeat || a.repeat) a.run();
+  }
+  /** Suelta las acciones mantenidas con esa tecla/botón (aunque ya se soltaran los modificadores). */
+  function releaseHolds(code) {
+    for (const [c, a] of holds) {
+      if (code && c.split('+').pop() !== code) continue;
+      holds.delete(c);
+      a.up();
+    }
+  }
+
+  const typing = (e) => e.target.isContentEditable || (e.target.closest && e.target.closest('input, textarea, select'));
+  addEventListener('keydown', (e) => {
+    if (settingsOpen) {
+      if (e.key === 'Escape' && !typing(e)) { e.preventDefault(); closeSettings(); }
+      return;
+    }
+    if (typing(e)) return;
+    const k = e.key.toLowerCase();
+    if (recState) {
+      if (k === 'escape') { e.preventDefault(); stopRecording(true); return; }
+      if (k === 'enter') { e.preventDefault(); stopRecording(false); return; }
+    }
+    if (dict) {
+      if (k === 'escape') { e.preventDefault(); stopDictation(true); return; }
+      if (k === 'enter') { e.preventDefault(); stopDictation(false); return; }
+    }
+    if (aiming && (k === 'escape' || k === 'enter')) { e.preventDefault(); finishAim(k === 'escape'); return; }
+    if (placing && (k === 'escape' || k === 'enter')) { e.preventDefault(); dropPlacing(); return; }
+    if (selectedImage && (k === 'delete' || k === 'backspace')) { e.preventDefault(); deleteImage(selectedImage); return; }
+    if (selectedImage && (k === 'escape' || k === 'enter')) { e.preventDefault(); selectImage(null); return; }
+    if (selectedText && (k === 'delete' || k === 'backspace')) { e.preventDefault(); deleteText(selectedText); return; }
+    if (MOD_CODES.test(e.code)) return;
+    const combo = comboOf(e, e.code);
+    const id = keyIndex.get(combo);
+    if (id) { e.preventDefault(); runAction(id, combo, e.repeat); return; }
+    if (k === 'escape') { closeFlyout(); toggleMenu(false); setLayersOpen(false); }
+  });
+  addEventListener('keyup', (e) => releaseHolds(e.code));
+  addEventListener('blur', () => releaseHolds(null));
+
+  // botones Atrás/Adelante (muchas tablets y ratones los usan): asignables, sin navegar
+  addEventListener('mousedown', (e) => {
+    if (e.button !== 3 && e.button !== 4) return;
+    e.preventDefault();
+    if (settingsOpen) return;
+    const combo = comboOf(e, 'Mouse' + e.button);
+    const id = keyIndex.get(combo);
+    if (id) runAction(id, combo, false);
+  }, true);
+  addEventListener('mouseup', (e) => {
+    if (e.button !== 3 && e.button !== 4) return;
+    e.preventDefault();
+    releaseHolds('Mouse' + e.button);
+  }, true);
+
+  /* ============================ configuración ============================ */
+  const settingsEl = $('#settings');
+  let settingsOpen = false, settingsTab = 'mic', capture = null, stopTest = null, testStream = null;
+
+  function openSettings(tab) {
+    if (placing) dropPlacing();
+    closeFlyout();
+    if (menuOpen) toggleMenu(false);
+    setLayersOpen(false);
+    releaseHolds(null);
+    settingsOpen = true;
+    settingsEl.innerHTML = `
+      <div class="st-backdrop"></div>
+      <div class="st-panel panel" role="dialog" aria-label="Configuración">
+        <div class="st-head"><span>Configuración</span><button class="ibtn" data-a="close" title="Cerrar (Esc)">${icon('x')}</button></div>
+        <div class="seg st-tabs">
+          <button data-tab="mic">Micrófono y voz</button><button data-tab="keys">Atajos y botones</button><button data-tab="pen">Lápiz y notas</button>
+        </div>
+        <div class="st-body"></div>
+      </div>`;
+    settingsEl.querySelector('.st-backdrop').addEventListener('click', closeSettings);
+    settingsEl.querySelector('[data-a="close"]').addEventListener('click', closeSettings);
+    for (const b of settingsEl.querySelectorAll('[data-tab]')) b.addEventListener('click', () => showSettingsTab(b.dataset.tab));
+    settingsEl.hidden = false;
+    showSettingsTab(tab || settingsTab);
+  }
+  function closeSettings() {
+    if (!settingsOpen) return;
+    endCapture();
+    stopMicTest();
+    settingsOpen = false;
+    settingsEl.hidden = true;
+    settingsEl.innerHTML = '';
+  }
+  function showSettingsTab(tab) {
+    endCapture();
+    stopMicTest();
+    settingsTab = tab;
+    for (const b of settingsEl.querySelectorAll('[data-tab]')) b.classList.toggle('on', b.dataset.tab === tab);
+    const body = settingsEl.querySelector('.st-body');
+    body.scrollTop = 0;
+    if (tab === 'mic') buildMicTab(body);
+    else if (tab === 'keys') renderKeysTab();
+    else buildPenTab(body);
+  }
+  const switchHtml = (k, on) => `<button class="switch ${on ? 'on' : ''}" data-switch="${k}" role="switch" aria-checked="${on}"><i></i></button>`;
+
+  /* ---- micrófono y voz ---- */
+  function buildMicTab(body) {
+    body.innerHTML = `
+      <div class="st-row">
+        <div class="st-txt"><div class="st-label">Micrófono</div><div class="st-sub">Para las notas de voz y la transcripción.</div></div>
+        <select class="st-select" data-k="mic"></select>
+      </div>
+      <div class="st-row st-col">
+        <div class="st-line">
+          <div class="st-txt"><div class="st-label">Prueba</div><div class="st-sub st-test-sub">Pulsa «Probar» y habla: la barra debe moverse.</div></div>
+          <button class="btn ghost st-btn" data-a="test">Probar</button>
+        </div>
+        <div class="st-meter"><i></i></div>
+      </div>
+      <div class="st-row">
+        <div class="st-txt"><div class="st-label">Reducción de ruido</div><div class="st-sub">Quita eco y ruido de fondo y ajusta el volumen solo.</div></div>
+        ${switchHtml('micClean', prefs.micClean)}
+      </div>
+      <div class="st-row">
+        <div class="st-txt"><div class="st-label">Idioma de la transcripción</div></div>
+        <select class="st-select" data-k="voiceLang">${VOICE_LANGS.map(([c, n]) => `<option value="${c}">${n}</option>`).join('')}</select>
+      </div>
+      <div class="st-row">
+        <div class="st-txt"><div class="st-label">Transcribir con</div><div class="st-sub st-engine-sub"></div></div>
+        <div class="seg" data-pref="sttEngine"><button data-v="local">Este equipo</button><button data-v="edge">Servicio de Edge</button></div>
+      </div>
+      <div class="st-row st-col st-model">
+        <div class="st-line">
+          <div class="st-txt"><div class="st-label">Modelo de voz</div><div class="st-sub st-model-sub"></div></div>
+          <div class="seg" data-pref="sttModel">${Object.entries(STT_MODELS).map(([k, m]) => `<button data-v="${k}">${m.label} · ${m.size} MB</button>`).join('')}</div>
+        </div>
+        <div class="st-line"><div class="st-meter st-dl"><i></i></div><button class="btn ghost st-btn" data-a="dl">Descargar ahora</button></div>
+      </div>`;
+    for (const seg of body.querySelectorAll('.seg[data-pref]')) {
+      for (const b of seg.querySelectorAll('button')) b.addEventListener('click', () => {
+        prefs[seg.dataset.pref] = b.dataset.v; savePrefs();
+        renderSttStatus();
+      });
+    }
+    body.querySelector('[data-a="dl"]').addEventListener('click', () => { sttWarm(); renderSttStatus(); });
+    renderSttStatus();
+    const micSel = body.querySelector('[data-k="mic"]');
+    micSel.addEventListener('change', () => {
+      prefs.mic = micSel.value; savePrefs();
+      if (stopTest) startMicTest();
+    });
+    const lang = body.querySelector('[data-k="voiceLang"]');
+    lang.value = prefs.voiceLang;
+    lang.addEventListener('change', () => { prefs.voiceLang = lang.value; savePrefs(); });
+    body.querySelector('[data-switch="micClean"]').addEventListener('click', (e) => {
+      prefs.micClean = !prefs.micClean; savePrefs();
+      setSwitch(e.currentTarget, prefs.micClean);
+      if (stopTest) startMicTest();
+    });
+    body.querySelector('[data-a="test"]').addEventListener('click', () => (stopTest ? stopMicTest() : startMicTest()));
+    renderMicOptions();
+    refreshMicDevices();
+  }
+  /** Estado del motor de transcripción en la pestaña de micrófono. */
+  async function renderSttStatus() {
+    const body = settingsEl.querySelector('.st-body');
+    if (!body || !body.querySelector('.st-model')) return;
+    for (const seg of body.querySelectorAll('.seg[data-pref]')) {
+      for (const b of seg.querySelectorAll('button')) b.classList.toggle('on', prefs[seg.dataset.pref] === b.dataset.v);
+    }
+    const local = prefs.sttEngine === 'local';
+    body.querySelector('.st-engine-sub').textContent = local
+      ? 'Whisper, en tu ordenador: privado y sin depender de internet. Escucha mientras hablas y escribe al pulsar Listo.'
+      : 'Texto en vivo mientras hablas, pero depende del servicio online de Edge (puede fallar).';
+    body.querySelector('.st-model').hidden = !local;
+    const sub = body.querySelector('.st-model-sub');
+    const bar = body.querySelector('.st-dl i');
+    const btn = body.querySelector('[data-a="dl"]');
+    const model = prefs.sttModel;
+    const loading = stt.progress && stt.ready !== model;
+    const cached = !loading && await sttCached(model);
+    if (model !== prefs.sttModel) return; // cambió mientras se consultaba la caché
+    bar.parentElement.hidden = !loading;
+    bar.style.width = pct(stt.progress) + '%';
+    btn.hidden = cached || loading;
+    sub.textContent = loading ? `Descargando… ${pct(stt.progress)} %`
+      : stt.failed ? 'No se pudo descargar: ' + stt.failed
+      : cached ? 'Descargado ✓ · funciona sin internet'
+      : `Se descarga una sola vez (unos ${STT_MODELS[model].size} MB) la primera vez que transcribas.`;
+  }
+  function setSwitch(el, on) { el.classList.toggle('on', on); el.setAttribute('aria-checked', String(on)); }
+  function renderMicOptions() {
+    const sel = settingsEl.querySelector('[data-k="mic"]');
+    if (!sel) return;
+    const real = micDevices.filter((d) => d.deviceId && d.deviceId !== 'default' && d.deviceId !== 'communications');
+    const named = real.some((d) => d.label);
+    let html = `<option value="">${esc(micName(''))}</option>`;
+    real.forEach((d, i) => { html += `<option value="${esc(d.deviceId)}">${esc(d.label || 'Micrófono ' + (i + 1))}</option>`; });
+    if (prefs.mic && !real.some((d) => d.deviceId === prefs.mic)) html += `<option value="${esc(prefs.mic)}">Micrófono elegido (no conectado)</option>`;
+    sel.innerHTML = html;
+    sel.value = prefs.mic;
+    const sub = settingsEl.querySelector('.st-test-sub');
+    if (sub && !named && !stopTest) sub.textContent = 'Pulsa «Probar» y permite el micrófono para ver los nombres de cada uno.';
+  }
+  async function startMicTest() {
+    stopMicTest();
+    const btn = settingsEl.querySelector('[data-a="test"]');
+    const bar = settingsEl.querySelector('.st-meter i');
+    const sub = settingsEl.querySelector('.st-test-sub');
+    if (!btn) return;
+    btn.textContent = 'Parar';
+    const token = {};
+    stopTest = token; // marcador mientras se abre
+    let stream;
+    try { stream = await getMicStream(); } catch (err) {
+      if (stopTest === token) { stopTest = null; btn.textContent = 'Probar'; }
+      sub.textContent = micErrorMsg(err);
+      return;
+    }
+    if (stopTest !== token || !settingsOpen) { stopStream(stream); return; }
+    testStream = stream;
+    sub.textContent = 'Escuchando: ' + (trackLabel(stream) || micName(prefs.mic));
+    const stopMeter = createMeter(stream, (lv) => { bar.style.width = (lv * 100).toFixed(1) + '%'; });
+    stopTest = () => { stopMeter(); bar.style.width = '0'; };
+  }
+  function stopMicTest() {
+    if (typeof stopTest === 'function') stopTest();
+    stopTest = null;
+    stopStream(testStream);
+    testStream = null;
+    const btn = settingsEl.querySelector('[data-a="test"]');
+    if (btn) btn.textContent = 'Probar';
+  }
+
+  /* ---- atajos y botones ---- */
+  function renderKeysTab() {
+    const body = settingsEl.querySelector('.st-body');
+    if (!body) return;
+    const top = body.scrollTop;
+    const groups = [...new Set(ACTIONS.map((a) => a.group))];
+    body.innerHTML = `
+      <div class="st-note">
+        <b>Botones de la tablet:</b> en el programa <i>HuionTablet</i> → <i>Teclas de acceso directo</i>, asigna a cada botón
+        una combinación de teclas que no uses (por ejemplo <b>Ctrl+Alt+1</b>, <b>Ctrl+Alt+2</b>…). Luego pulsa <b>+</b>
+        junto a la función que quieras y presiona ese botón de la tablet. También sirven los botones Atrás/Adelante del ratón.
+      </div>
+      ${groups.map((g) => `
+        <div class="kb-group">${g}</div>
+        ${ACTIONS.filter((a) => a.group === g).map((a) => `
+          <div class="kb-row ${capture && capture.id === a.id ? 'capturing' : ''}" data-id="${a.id}">
+            <span class="kb-name">${a.label}</span>
+            <span class="kb-chips">
+              ${(prefs.keys[a.id] || []).map((c) => `<span class="kchip">${esc(comboLabel(c))}<button data-del="${esc(c)}" title="Quitar">${icon('x')}</button></span>`).join('')}
+              ${capture && capture.id === a.id ? '<span class="kcap">Pulsa una tecla o botón… <small>(Esc cancela)</small></span>' : ''}
+            </span>
+            <button class="ibtn kadd" title="Asignar tecla o botón">${icon('plus')}</button>
+          </div>`).join('')}`).join('')}
+      <div class="st-foot"><button class="btn ghost" data-a="reset">Restablecer atajos</button></div>`;
+    body.scrollTop = top;
+    body.querySelector('[data-a="reset"]').addEventListener('click', () => {
+      if (!confirm('¿Volver a los atajos de fábrica?')) return;
+      prefs.keys = structuredClone(DEFAULT_KEYS);
+      keysChanged();
+    });
+    for (const row of body.querySelectorAll('.kb-row')) {
+      const id = row.dataset.id;
+      row.querySelector('.kadd').addEventListener('click', () => (capture && capture.id === id ? endCapture() : startCapture(id)));
+      for (const b of row.querySelectorAll('[data-del]')) b.addEventListener('click', () => {
+        prefs.keys[id] = prefs.keys[id].filter((c) => c !== b.dataset.del);
+        keysChanged();
+      });
+    }
+  }
+  function keysChanged() { savePrefs(); rebuildKeyIndex(); refreshKeyHints(); }
+
+  function startCapture(id) {
+    endCapture();
+    const onKey = (e) => {
+      e.preventDefault(); e.stopImmediatePropagation();
+      if (e.repeat || MOD_CODES.test(e.code)) return; // esperar a la tecla principal
+      if (e.code === 'Escape' && !e.ctrlKey && !e.altKey && !e.shiftKey) { endCapture(); renderKeysTab(); return; }
+      if (!e.code) { toast('Esa tecla no se puede asignar'); return; }
+      assignCombo(id, comboOf(e, e.code));
+    };
+    const onMouse = (e) => {
+      if (e.button !== 3 && e.button !== 4) return;
+      e.preventDefault(); e.stopImmediatePropagation();
+      assignCombo(id, comboOf(e, 'Mouse' + e.button));
+    };
+    capture = { id, onKey, onMouse };
+    addEventListener('keydown', onKey, true);
+    addEventListener('mousedown', onMouse, true);
+    renderKeysTab();
+  }
+  function endCapture() {
+    if (!capture) return;
+    removeEventListener('keydown', capture.onKey, true);
+    removeEventListener('mousedown', capture.onMouse, true);
+    capture = null;
+  }
+  function assignCombo(id, combo) {
+    endCapture();
+    const other = keyIndex.get(combo);
+    if (other && other !== id) {
+      prefs.keys[other] = prefs.keys[other].filter((c) => c !== combo);
+      toast(`${comboLabel(combo)} ya no hace «${ACTION_BY_ID[other].label}»`);
+    }
+    const list = prefs.keys[id] || (prefs.keys[id] = []);
+    if (!list.includes(combo)) list.push(combo);
+    keysChanged();
+  }
+
+  /* ---- lápiz ---- */
+  function buildPenTab(body) {
+    body.innerHTML = `
+      <div class="st-row">
+        <div class="st-txt"><div class="st-label">Botón lateral del lápiz</div><div class="st-sub">Lo que hace al mantenerlo pulsado mientras tocas la pantalla.</div></div>
+        <div class="seg" data-pref="penSide"><button data-v="pan">Mover la pizarra</button><button data-v="eraser">Borrar</button><button data-v="zoom">Rueda de zoom</button></div>
+      </div>
+      <div class="st-row">
+        <div class="st-txt"><div class="st-label">Estabilizador del trazo</div><div class="st-sub">Más suavizado = líneas más limpias, pero siguen al lápiz con algo de retraso.</div></div>
+        <div class="seg" data-pref="smooth"><button data-v="low">Bajo</button><button data-v="mid">Medio</button><button data-v="high">Alto</button></div>
+      </div>
+      <div class="st-row">
+        <div class="st-txt"><div class="st-label">Color de las flechas</div><div class="st-sub">Las que salen de las notas para señalar el dibujo.</div></div>
+        <div class="st-swatches">
+          <button class="sw auto" data-c="" title="Automático (gris según el tema)"></button>
+          ${PTR_COLORS.map((c) => `<button class="sw" data-c="${c}" style="--c:${c}" title="${c}"></button>`).join('')}
+          <label class="sw custom" title="Otro color"><input type="color"></label>
+        </div>
+      </div>
+      <div class="st-note">Si el botón lateral abre el menú del clic derecho de Windows, desactívalo en
+        Configuración de Windows → Bluetooth y dispositivos → Lápiz y Windows Ink. Los botones de la tablet se asignan en
+        la pestaña <b>Atajos y botones</b>.</div>`;
+    for (const seg of body.querySelectorAll('.seg[data-pref]')) {
+      const k = seg.dataset.pref;
+      const sync = () => { for (const b of seg.querySelectorAll('button')) b.classList.toggle('on', prefs[k] === b.dataset.v); };
+      for (const b of seg.querySelectorAll('button')) b.addEventListener('click', () => { prefs[k] = b.dataset.v; savePrefs(); sync(); });
+      sync();
+    }
+    const sw = body.querySelector('.st-swatches');
+    const custom = sw.querySelector('.custom input');
+    const setPtrColor = (c) => {
+      prefs.ptrColor = c; savePrefs();
+      applyTheme();
+      if (note) { note.thumb = null; scheduleSave(false); }
+      syncPtr();
+    };
+    const syncPtr = () => {
+      const cur = String(prefs.ptrColor).toLowerCase();
+      for (const b of sw.querySelectorAll('.sw[data-c]')) b.classList.toggle('on', b.dataset.c.toLowerCase() === cur);
+      const other = !!cur && !PTR_COLORS.includes(cur);
+      sw.querySelector('.custom').classList.toggle('on', other);
+      sw.querySelector('.custom').style.background = other ? prefs.ptrColor : '';
+      custom.value = /^#[0-9a-f]{6}$/i.test(prefs.ptrColor) ? prefs.ptrColor : '#5b6470';
+    };
+    for (const b of sw.querySelectorAll('.sw[data-c]')) b.addEventListener('click', () => setPtrColor(b.dataset.c));
+    custom.addEventListener('input', () => setPtrColor(custom.value));
+    syncPtr();
+  }
+  const PTR_COLORS = ['#1f2328', '#e03131', '#f76707', '#f59f00', '#2f9e44', '#1971c2', '#6741d9', '#c2255c'];
+
+  /* ---- cerrar menús al pulsar fuera ---- */
+  const isUi = (t) => [toolbar, flyout, layersEl, menuEl, $('#topbar'), zoomBox, $('#dictation'), settingsEl, hudEl, imgSelEl, wheelEl].some((el) => el.contains(t));
+  document.addEventListener('pointerdown', (e) => {
+    const t = e.target;
+    // fijar la punta del puntero donde se toque
+    if (aiming && !isUi(t)) {
+      e.preventDefault(); e.stopPropagation();
+      aimAt(e.clientX, e.clientY);
+      finishAim(false);
+      return;
+    }
+    // colocar la nota dictada donde se toque
+    if (placing && !isUi(t)) {
+      e.preventDefault(); e.stopPropagation();
+      placeAt(e.clientX, e.clientY);
+      dropPlacing();
+      return;
+    }
+    if (selectedText) {
+      const el = textEls.get(selectedText.id);
+      if (!el || !el.contains(t)) { selectedText = null; renderTexts(); }
+    }
+    let closed = false;
+    // tocar fuera de la imagen seleccionada la suelta (sin dibujar con ese toque)
+    if (selectedImage && !isUi(t)) { selectImage(null); closed = true; }
+    if (flyoutTool && !flyout.contains(t) && !toolbar.contains(t)) { closeFlyout(); closed = true; }
+    if (menuOpen && !menuEl.contains(t) && !menuBtn.contains(t)) { toggleMenu(false); closed = true; }
+    if (layersOpen && e.pointerType === 'touch' && !layersEl.contains(t)) setLayersOpen(false);
+    if (titleEl.isContentEditable && t !== titleEl) titleEl.blur();
+    if (closed && board.contains(t)) swallowDown = true;
+  }, true);
+
+  /* ============================ rueda de zoom ============================ */
+  /*
+   * Mientras se mantiene su tecla (o el botón lateral del lápiz, si así se configura)
+   * aparece una rueda donde está el puntero. Al tocar y girar alrededor del círculo
+   * central la pizarra se acerca (horario, "+") o se aleja (antihorario, "−") hacia ese punto.
+   */
+  const wheelEl = $('#zoomWheel');
+  const WHEEL_R = 62, WHEEL_K = Math.log(4) / TAU; // una vuelta completa = ×4
+  let wheel = null; // { cx, cy, rot, drag, fromPen }
+  const polar = (a, r = WHEEL_R) => [Math.cos(a) * r, Math.sin(a) * r];
+  const deg = (d) => (d * Math.PI) / 180;
+
+  /** Arco de a0 a a1 (en grados, sentido de pantalla) con punta de flecha al final. */
+  function wheelArc(a0, a1, cw, gid, label) {
+    const [x0, y0] = polar(deg(a0)), [x1, y1] = polar(deg(a1));
+    const t = deg(a1), dir = cw ? 1 : -1;
+    const tx = -Math.sin(t) * dir, ty = Math.cos(t) * dir; // tangente en la punta
+    const head = (sgn) => {
+      const a = Math.atan2(-ty, -tx) + sgn * deg(32);
+      return `M${x1},${y1}l${Math.cos(a) * 13},${Math.sin(a) * 13}`;
+    };
+    const [lx, ly] = polar(deg(a1) + dir * deg(-14), WHEEL_R + 20);
+    return `
+      <linearGradient id="${gid}" gradientUnits="userSpaceOnUse" x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}">
+        <stop offset="0" stop-color="var(--accent)" stop-opacity="0"/><stop offset="1" stop-color="var(--accent)" stop-opacity=".85"/>
+      </linearGradient>
+      <path class="zw-arc" stroke="url(#${gid})" d="M${x0},${y0}A${WHEEL_R},${WHEEL_R} 0 0 ${cw ? 1 : 0} ${x1},${y1}"/>
+      <path class="zw-head" d="${head(1)}${head(-1)}"/>
+      <text class="zw-lbl" x="${lx}" y="${ly}">${label}</text>`;
+  }
+  function wheelDown(x, y) {
+    if (wheel || settingsOpen || live) return;
+    wheel = { cx: x, cy: y, rot: 0, drag: null, fromPen: false };
+    const S = (WHEEL_R + 40) * 2;
+    wheelEl.innerHTML = `
+      <svg class="zw" viewBox="${-S / 2} ${-S / 2} ${S} ${S}" style="left:${x - S / 2}px;top:${y - S / 2}px;width:${S}px;height:${S}px">
+        <g class="zw-rot">${wheelArc(200, 330, true, 'zwa', '+')}${wheelArc(150, 20, false, 'zwb', '−')}</g>
+        <circle class="zw-ring" r="17"/><circle class="zw-dot" r="3"/>
+        <text class="zw-val" y="40"></text>
+      </svg>`;
+    wheelEl.hidden = false;
+    cursorEl.hidden = true;
+  }
+  function wheelUp() {
+    if (!wheel) return;
+    wheel = null;
+    wheelEl.hidden = true;
+    wheelEl.classList.remove('turning');
+    wheelEl.innerHTML = '';
+  }
+  const wheelAngle = (e) => Math.atan2(e.clientY - wheel.cy, e.clientX - wheel.cx);
+  function wheelGrab(e) {
+    wheelEl.setPointerCapture(e.pointerId);
+    wheel.drag = { id: e.pointerId, a: wheelAngle(e) };
+    wheelEl.classList.add('turning');
+  }
+  /** Botón lateral del lápiz: la rueda aparece donde toca y se gira sin soltar. */
+  function wheelFromPen(e) {
+    wheelDown(e.clientX, e.clientY);
+    if (!wheel) return;
+    wheel.fromPen = true;
+    wheelGrab(e);
+  }
+  wheelEl.addEventListener('pointerdown', (e) => {
+    if (!wheel) return;
+    e.preventDefault();
+    wheelGrab(e);
+  });
+  wheelEl.addEventListener('pointermove', (e) => {
+    lastPointer.x = e.clientX; lastPointer.y = e.clientY;
+    const d0 = wheel && wheel.drag;
+    if (!d0 || e.pointerId !== d0.id) return;
+    const a = wheelAngle(e);
+    // cerca del centro el ángulo es inestable: solo se actualiza la referencia
+    if (Math.hypot(e.clientX - wheel.cx, e.clientY - wheel.cy) < 14) { d0.a = a; return; }
+    let da = a - d0.a;
+    if (da > Math.PI) da -= TAU; else if (da < -Math.PI) da += TAU;
+    d0.a = a;
+    wheel.rot += da;
+    zoomAt(wheel.cx, wheel.cy, Math.exp(da * WHEEL_K));
+    wheelEl.querySelector('.zw-rot').style.transform = `rotate(${wheel.rot}rad)`;
+    wheelEl.querySelector('.zw-val').textContent = fmtZoom(view.scale);
+  });
+  const wheelRelease = (e) => {
+    if (!wheel || !wheel.drag || e.pointerId !== wheel.drag.id) return;
+    wheel.drag = null;
+    wheelEl.classList.remove('turning');
+    if (wheel.fromPen) wheelUp();
+  };
+  wheelEl.addEventListener('pointerup', wheelRelease);
+  wheelEl.addEventListener('pointercancel', wheelRelease);
+  wheelEl.addEventListener('contextmenu', (e) => e.preventDefault());
+  wheelEl.addEventListener('wheel', (e) => onWheel(e), { passive: false });
+
+  /* ============================ zoom (esquina) ============================ */
+  function buildZoomBox() {
+    zoomBox.innerHTML = `
+      <button class="ibtn" data-z="out" title="Alejar (Ctrl −)">${icon('minus')}</button>
+      <button class="zval" title="Volver a 100% (Ctrl+0)"></button>
+      <button class="ibtn" data-z="in" title="Acercar (Ctrl +)">${icon('plus')}</button>
+      <button class="ibtn" data-z="fit" title="Ajustar a contenido (Shift+1)">${icon('fit')}</button>`;
+    zoomBox.querySelector('[data-z="out"]').addEventListener('click', () => zoomAt(innerWidth / 2, innerHeight / 2, 1 / 1.25));
+    zoomBox.querySelector('[data-z="in"]').addEventListener('click', () => zoomAt(innerWidth / 2, innerHeight / 2, 1.25));
+    zoomBox.querySelector('[data-z="fit"]').addEventListener('click', fitContent);
+    zoomBox.querySelector('.zval').addEventListener('click', resetZoom);
+  }
+  function updateZoom() { zoomBox.querySelector('.zval').textContent = fmtZoom(view.scale); }
+
+  /* ============================ aviso ============================ */
+  let toastTimer = 0;
+  function toast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2400);
+  }
+
+  /* ============================ arranque ============================ */
+  function onResize() {
+    sizeCanvas(bgCanvas); sizeCanvas(imgCanvas);
+    for (const c of layerCanvases.values()) sizeCanvas(c);
+    if (flyoutTool) positionFlyout(flyoutTool);
+    requestRender();
+  }
+  addEventListener('resize', onResize);
+
+  async function init() {
+    if (!prefs.voiceLang) prefs.voiceLang = defaultVoiceLang();
+    rebuildKeyIndex();
+    applyTheme();
+    sizeCanvas(bgCanvas); sizeCanvas(imgCanvas);
+    buildToolbar();
+    buildLayersPanel();
+    buildMenu();
+    buildZoomBox();
+    await Store.open();
+    try { metaCache = await Store.allMeta(); } catch { metaCache = []; }
+    const byRecent = metaCache.slice().sort((a, b) => b.updated - a.updated);
+    const target = metaCache.find((m) => m.id === prefs.lastNoteId) || byRecent[0];
+    if (!(target && await openNote(target.id))) setNote(createNote());
+    // la pantalla de alta densidad puede cambiar al mover la ventana entre monitores
+    let lastDpr = dpr();
+    setInterval(() => { if (dpr() !== lastDpr) { lastDpr = dpr(); onResize(); } }, 1000);
+    refreshMicDevices();
+    if (window.peniwiserTest) window.peniwiserTest({ get note() { return note; }, get view() { return view; }, prefs, undo, redo, addLayer, saveNow, exportPNG, composeNote, contentBounds, fitView, toggleRecording, toggleAudio, openSettings, Store, makeThumb, createTextNote, dropPlacing, insertImageFile, selectImage, get selectedImage() { return selectedImage; }, buildStroke, requestRender, zoomAt, renderStats, get rendered() { return rendered; } });
+  }
+  init();
+})();

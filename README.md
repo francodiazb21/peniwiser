@@ -1,0 +1,120 @@
+# Peniwiser
+
+Pizarra infinita para notas e ideas rápidas con lápiz (pensada para Huion Kamvas 13).
+
+## Abrir
+Doble clic en **Peniwiser.lnk** (o `Peniwiser.vbs`). Arranca un servidor local oculto
+(`node serve.js`, puerto 5317) y abre Edge en una ventana de aplicación.
+Copia el acceso directo al escritorio o fíjalo en la barra de tareas si quieres.
+
+Requisitos: Node.js y Microsoft Edge (o Chrome).
+
+## Presión del lápiz
+En el driver de Huion (HuionTablet → Pen) deja activado **Windows Ink**: así el navegador
+recibe la presión. Si mantener pulsado el lápiz abre el clic derecho de Windows, desactívalo en
+Configuración → Bluetooth y dispositivos → Lápiz y Windows Ink.
+
+## Uso
+| Acción | Cómo |
+|---|---|
+| Lápiz / Pincel / Borrador | P · B · E (o la barra izquierda) |
+| Opciones de herramienta | Mantener pulsado el botón (color, diámetro, opacidad) |
+| Mover la pizarra | Espacio + arrastrar, clic derecho/central, botón lateral del lápiz |
+| Zoom | Rueda del ratón, Ctrl + / Ctrl −, Ctrl+0 = 100 %, Shift+1 = ajustar |
+| Diámetro | `[` y `]` |
+| Deshacer / Rehacer | Ctrl+Z / Ctrl+Y |
+| Nota de voz (audio) | Botón 🎤 de la barra izquierda o tecla R |
+| Transcribir voz a texto | Botón de micrófono con líneas, o tecla V |
+| Capas | Pasar el puntero por el panel derecho |
+| Notas | Menú ☰ arriba a la izquierda |
+| Configuración | ☰ → Configuración, o Ctrl+, |
+
+Todos los atajos se pueden cambiar en **Configuración → Atajos y botones**.
+Borrador: modo *Trazos completos* (borra líneas enteras) o *Área* (goma normal).
+
+## Rueda de zoom
+Mantén pulsada la **Z** (o la tecla/botón que le asignes en Configuración → Atajos y botones →
+*Rueda de zoom*): aparece una rueda donde está el lápiz. Toca y gira alrededor del círculo:
+sentido horario acerca (+), antihorario aleja (−), siempre hacia ese punto (una vuelta = ×4).
+Al soltar la tecla desaparece.
+
+Para usarla con el **botón del lápiz**: en HuionTablet asigna al botón una tecla y luego asígnala
+a *Rueda de zoom* en Peniwiser; o en Configuración → Lápiz y notas elige *Botón lateral: Rueda de
+zoom* (mantén el botón, toca la pantalla y gira sin levantar el lápiz).
+
+## Imágenes (lienzo o referencia)
+Botón de imagen en la barra izquierda (o tecla I), **Ctrl+V** con una imagen copiada, o arrastra
+un archivo a la pizarra. La imagen queda **debajo de todas las capas**: dibujas encima y el
+borrador no la toca. Su tamaño vive en la pizarra (no en píxeles), así que acompaña al zoom
+infinito como el resto del dibujo.
+
+Recién insertada queda seleccionada: arrástrala para moverla, usa los arcos de las esquinas para
+cambiar su tamaño (proporcional) y la barra para la **opacidad**. **Listo** (o tocar fuera, Esc)
+la suelta para dibujar encima. Para volver a editarla, tócala en el panel de capas → sección
+*Imágenes*, donde también se oculta (ojo) o se elimina. Todo se deshace con Ctrl+Z.
+
+## Grabar rápido: mantener pulsado
+**Mantén pulsado** 🎤 (nota de voz) o el botón de transcribir mientras hablas: el botón se
+anima con tu voz y, al **soltar**, se crea la nota (la de texto tarda unos segundos en
+convertirse). Funciona igual manteniendo pulsada la tecla R / V o el botón de la tablet que
+les asignes. Un **toque corto** abre el panel de siempre, para hablar sin mantener pulsado.
+Esc cancela.
+
+## Notas de voz (audio)
+1. Toca 🎤 y habla; verás el tiempo y el nivel del micrófono.
+2. Pulsa **Listo** (o Enter; Esc cancela). La nota sigue al lápiz: toca donde quieras dejarla.
+3. ▶ la reproduce. Se arrastra para moverla y se borra con 🗑 (Ctrl+Z la recupera).
+
+## Tamaño y punteros de las notas
+Al pasar el lápiz por una nota (o tocarla) aparecen en sus esquinas:
+- **Arcos grises**: arrástralos para agrandar o achicar la nota; la letra crece o se reduce
+  con la caja (la esquina opuesta queda fija). En las notas de texto, A− / A+ cambian solo la
+  letra y el texto se reacomoda.
+- **Puntos rojos** (en el centro de cada lado): tócalo y aparece una flecha que sale de ese lado
+  y se curva hacia donde apunta; toca el punto del dibujo que debe señalar. La punta se puede
+  arrastrar después; al mover la nota, la punta se queda en el dibujo. Tocar otra vez el punto
+  rojo (relleno) quita la flecha. El color se elige en Configuración → Lápiz y notas.
+
+Arcos y puntos crecen un poco al pasar el lápiz por encima, para saber cuál vas a usar.
+
+## Transcribir voz a texto
+1. Pulsa el botón de transcribir y habla (en el panel inferior eliges el idioma).
+   Di «punto y aparte» o «nueva línea» para saltar de línea.
+2. Pulsa **Listo** (o Enter): el audio se convierte en texto en unos segundos.
+3. La nota sigue al lápiz: toca donde quieras dejarla. Al pasar el puntero por encima
+   aparecen: dictar más, ✎ editar con teclado (o doble clic) y 🗑 eliminar.
+
+La transcripción se hace **en este equipo** con Whisper (`js/stt-worker.js`, librería en
+`js/vendor/`). La primera vez descarga el modelo de voz (unos 250 MB, de huggingface.co); después
+funciona sin internet. En Configuración se puede elegir el modelo *Rápido* (80 MB, menos exacto)
+o volver al *Servicio de Edge*, que muestra el texto en vivo pero depende de un servicio online
+que en Edge 155 devolvía frases vacías.
+
+Las notas de texto y de voz escalan con el zoom y salen en la sección **Notas de texto y voz**
+del panel de capas (clic para ir a una, ojo para ocultarla).
+
+## Configuración
+- **Micrófono y voz**: qué micrófono usar (con prueba de nivel), reducción de ruido e idioma.
+  La transcripción escucha el micrófono elegido en Edge 135 o posterior.
+- **Atajos y botones**: pulsa **+** junto a una función y presiona la tecla o botón.
+- **Lápiz**: qué hace el botón lateral (mover la pizarra o borrar) y el estabilizador del trazo.
+
+### Botones de la Kamvas 13
+El navegador no ve los botones de la tablet directamente: el driver los convierte en teclas.
+1. Abre **HuionTablet** → teclas de acceso directo y asigna a cada botón una combinación que no
+   uses, por ejemplo Ctrl+Alt+1, Ctrl+Alt+2…
+2. En Peniwiser: Configuración → Atajos y botones → **+** en la función → pulsa el botón de la tablet.
+
+También se pueden asignar los botones Atrás/Adelante del ratón.
+
+## Datos
+Las notas se guardan solas en el almacenamiento del navegador (IndexedDB, origen
+`http://127.0.0.1:5317`), y los audios de las notas de voz también. Usa **☰ → Guardar copia
+de seguridad** de vez en cuando (incluye los audios); la copia `.json` se recupera con **Restaurar copia**.
+
+## Archivos
+- `index.html`, `css/style.css`, `js/app.js` — la aplicación
+- `js/stt-worker.js`, `js/vendor/` — transcripción local (transformers.js 3.8.1 + ONNX Runtime)
+- `serve.js` — servidor estático local. Envía COOP/COEP para que la transcripción use varios
+  núcleos; si al abrir Peniwiser hay una versión anterior del servidor en marcha, la sustituye.
+- `icons/` — iconos (`tools/make-ico.js` regenera `icon.ico`)
