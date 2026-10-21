@@ -72,7 +72,7 @@ IndexedDB sigue siendo la caché local: la app funciona sin conexión y sincroni
   *(Bloques de 256 trazos en IndexedDB y miniatura solo al salir de la nota o abrir el menú. Nota de 10.000 trazos: de ~170 ms bloqueando a 0 ms, 6 ms en total.)*
 - [x] ~~Serializar las notas grandes fuera del hilo principal (worker)~~: ya no hace falta tras el guardado por bloques.
 - [x] Whisper con WebGPU cuando esté disponible (`device: 'webgpu'`), con WASM de respaldo. Medir la diferencia con el modelo small.
-  *(En tu equipo, modelo small, 8,3 s de voz: 1,5 s con WebGPU frente a 4,9 s con WASM, mismo texto. Ahora es lo predeterminado; se elige en Configuración → Micrófono y voz.)*
+  *(En tu equipo, modelo small: unas 3 veces más rápido que WASM. Ahora es lo predeterminado; se elige en Configuración → Micrófono y voz. Corregido el 21-oct: el codificador en fp16 entendía mal la voz con ruido o baja (75 % de palabras frente a 96 %); ahora va en fp32 (descarga de unos 560 MB en lugar de 240) y entiende igual o mejor que el procesador. `tests/voz.test.js` lo comprueba con audio con ruido.)*
 - [x] Cargar `ort-wasm-simd-threaded.jsep.wasm` (21 MB) solo la primera vez que se transcribe, no al abrir. *(Ya era así: comprobado, al abrir solo se piden `index.html`, el CSS y `app.js`.)*
 - [x] Prueba de esfuerzo: nota con más de 10.000 trazos, 20 capas, 50 imágenes. Medir fps al dibujar, al hacer zoom y al cambiar de nota.
   *(Ventana real: zoom a 60 fps (17 ms, también el p95); abrir la nota 0,45 s; guardar tras un trazo 6 ms.)*

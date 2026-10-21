@@ -1,7 +1,7 @@
 import { $, esc, icon } from './util.js';
 import { prefs, savePrefs } from './prefs.js';
 import { closeFlyout } from './toolbar.js';
-import { STT_MODELS, SpeechRec, stt, sttCached, sttDevice, sttKey } from './voice.js';
+import { STT_MODELS, SpeechRec, sttSize, stt, sttCached, sttDevice, sttKey } from './voice.js';
 import { menuOpen, toggleMenu } from './notes.js';
 import { comboLabel } from './keys.js';
 import { openSettings } from './settings.js';
@@ -64,12 +64,12 @@ export function sttConsent(onGo) {
   const m = STT_MODELS[prefs.sttModel];
   const buttons = [{ label: 'Cancelar' }];
   if (SpeechRec) buttons.push({ label: 'Usar el servicio de Edge', run: () => { prefs.sttEngine = 'edge'; savePrefs(); onGo(); } });
-  if (prefs.sttModel !== 'base') buttons.push({ label: `Modelo rápido (${STT_MODELS.base.size} MB)`, run: () => { prefs.sttModel = 'base'; prefs.sttAgreed = true; savePrefs(); onGo(); } });
+  if (prefs.sttModel !== 'base') buttons.push({ label: `Modelo rápido (${sttSize('base')} MB)`, run: () => { prefs.sttModel = 'base'; prefs.sttAgreed = true; savePrefs(); onGo(); } });
   buttons.push({ label: 'Descargar y empezar', primary: true, run: () => { prefs.sttAgreed = true; savePrefs(); onGo(); } });
   showDialog({
     title: 'Descargar el modelo de voz',
     html: `<p>Para convertir tu voz en texto <b>en este equipo</b> (privado, sin enviar nada a internet), Peniwiser descarga
-      una sola vez el modelo Whisper <b>«${m.label}»</b>: unos <b>${m.size} MB</b>${sttDevice() === 'webgpu' ? ', en su versión para la tarjeta gráfica' : ''}.</p>
+      una sola vez el modelo Whisper <b>«${m.label}»</b>: unos <b>${sttSize(prefs.sttModel)} MB</b>${sttDevice() === 'webgpu' ? ', en su versión para la tarjeta gráfica' : ''}.</p>
       <p>Después funciona sin conexión. Mientras se descarga ya puedes hablar: verás el progreso en el panel.</p>`,
     buttons,
   });

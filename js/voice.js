@@ -160,7 +160,9 @@ export const sttDevice = () => (prefs.sttDevice === 'webgpu' && navigator.gpu &&
 export const sttKey = () => prefs.sttModel + '/' + sttDevice();
 // Whisper usa el código de dos letras ("es", "fr"…); el noruego es "no"
 export const WHISPER_LANG = (code) => { const l = String(code || 'es').split('-')[0].toLowerCase(); return l === 'nb' ? 'no' : l; };
-export const STT_MODELS = { base: { label: 'Rápido', size: 80 }, small: { label: 'Preciso', size: 250 } };
+// tamaño de la descarga en MB: la versión para la tarjeta gráfica es más grande (codificador en fp32)
+export const STT_MODELS = { base: { label: 'Rápido', cpu: 75, gpu: 195 }, small: { label: 'Preciso', cpu: 240, gpu: 560 } };
+export const sttSize = (model) => STT_MODELS[model][sttDevice() === 'webgpu' ? 'gpu' : 'cpu'];
 export function sttGetWorker() {
   if (sttWorker) return sttWorker;
   sttWorker = new Worker('js/stt-worker.js', { type: 'module' });

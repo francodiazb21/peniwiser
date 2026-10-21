@@ -1,7 +1,7 @@
 import { PRO_ENFORCED, activateKey, hasLicense, inTrial, licenseKey, removeLicense, TRIAL_DAYS } from './license.js';
 import { $, esc, icon } from './util.js';
 import { board, flyout, layersEl, menuBtn, menuEl, titleEl, toolbar, zoomBox } from './dom.js';
-import { DEFAULT_KEYS, ask, prefs, savePrefs, toast } from './prefs.js';
+import { DEFAULT_KEYS, ask, prefs, savePrefs, toast, tr } from './prefs.js';
 import { metaCache, note, saveNow } from './note.js';
 import { wheelEl } from './render.js';
 import { swallowNextDown } from './input.js';
@@ -9,7 +9,7 @@ import { lassoSelEl, sel } from './lasso.js';
 import { closeFlyout, flyoutTool } from './toolbar.js';
 import { aimAt, aiming, dropPlacing, finishAim, placeAt, placing, renderTexts, selectedText, setSelectedText, textEls } from './texts.js';
 import { imgSelEl, selectImage, selectedImage } from './images.js';
-import { STT_MODELS, VOICE_LANGS, createMeter, getMicStream, hudEl, micDevices, micErrorMsg, micName, pct, refreshMicDevices, stopStream, stt, sttCached, sttKey, sttWarm, trackLabel } from './voice.js';
+import { STT_MODELS, sttSize, VOICE_LANGS, createMeter, getMicStream, hudEl, micDevices, micErrorMsg, micName, pct, refreshMicDevices, stopStream, stt, sttCached, sttKey, sttWarm, trackLabel } from './voice.js';
 import { layersOpen, setLayersOpen } from './layers.js';
 import { menuOpen, relTime, toggleMenu } from './notes.js';
 import { backupEl, checkBackupReminder, exportBackup, fmtBytes, protectStorage } from './backup.js';
@@ -94,7 +94,7 @@ export function buildMicTab(body) {
     <div class="st-row st-col st-model">
       <div class="st-line">
         <div class="st-txt"><div class="st-label">Modelo de voz</div><div class="st-sub st-model-sub"></div></div>
-        <div class="seg" data-pref="sttModel">${Object.entries(STT_MODELS).map(([k, m]) => `<button data-v="${k}">${m.label} · ${m.size} MB</button>`).join('')}</div>
+        <div class="seg" data-pref="sttModel">${Object.entries(STT_MODELS).map(([k, m]) => `<button data-v="${k}">${m.label} · ${sttSize(k)} MB</button>`).join('')}</div>
       </div>
       <div class="st-line"><div class="st-meter st-dl"><i></i></div><button class="btn ghost st-btn" data-a="dl">Descargar ahora</button></div>
     </div>
@@ -132,6 +132,8 @@ export function buildMicTab(body) {
 export async function renderSttStatus() {
   const body = settingsEl.querySelector('.st-body');
   if (!body || !body.querySelector('.st-model')) return;
+  // el tamaño de cada modelo depende de si se usa la tarjeta gráfica
+  for (const b of body.querySelectorAll('.seg[data-pref="sttModel"] button')) b.textContent = `${tr(STT_MODELS[b.dataset.v].label)} · ${sttSize(b.dataset.v)} MB`;
   for (const seg of body.querySelectorAll('.seg[data-pref]')) {
     for (const b of seg.querySelectorAll('button')) b.classList.toggle('on', prefs[seg.dataset.pref] === b.dataset.v);
   }
@@ -159,7 +161,7 @@ export async function renderSttStatus() {
   sub.textContent = loading ? `Descargando… ${pct(stt.progress)} %`
     : stt.failed ? 'No se pudo descargar: ' + stt.failed
     : cached ? 'Descargado ✓ · funciona sin internet'
-    : `Se descarga una sola vez (unos ${STT_MODELS[model].size} MB) la primera vez que transcribas.`;
+    : `Se descarga una sola vez (unos ${sttSize(model)} MB) la primera vez que transcribas.`;
 }
 export function setSwitch(el, on) { el.classList.toggle('on', on); el.setAttribute('aria-checked', String(on)); }
 export function renderMicOptions() {

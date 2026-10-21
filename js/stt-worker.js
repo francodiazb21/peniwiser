@@ -3,7 +3,7 @@
  * Corre en un worker para no bloquear la pizarra. El modelo se descarga la primera
  * vez de huggingface.co y queda en la caché del navegador: después funciona sin internet.
  *
- * Con device 'webgpu' usa la tarjeta gráfica (otra versión del modelo: codificador fp16/fp32 y
+ * Con device 'webgpu' usa la tarjeta gráfica (otra versión del modelo: codificador fp32 y
  * decodificador q4); si falla, vuelve sola a la CPU (WASM, q8) y lo avisa con 'fallback'.
  *
  * Mensajes de entrada:  { type: 'load', model, device }  ·  { type: 'transcribe', id, model, device, audio, lang }
@@ -36,17 +36,19 @@ async function isCached(id, device) {
 async function webgpuDtype() {
   const adapter = navigator.gpu && await navigator.gpu.requestAdapter();
   if (!adapter) throw new Error('sin WebGPU');
-  return { encoder_model: adapter.features.has('shader-f16') ? 'fp16' : 'fp32', decoder_model_merged: 'q4' };
+  // codificador siempre en fp32: en fp16 entiende mucho peor la voz con ruido o baja (75 % de
+  // palabras frente a 96 % en las pruebas), aunque la voz limpia salga igual
+  return { encoder_model: 'fp32', decoder_model_merged: 'q4' };
 }
 
-function load(model, device = 'wasm') {
-  const key = model + '/' + device;
+function load(model, device = 'wasm', dtype = null) { // dtype: solo para pruebas (comparar variantes)
+  const key = model + '/' + device + (dtype ? '/' + JSON.stringify(dtype) : '');
   if (current && (current.key === key || (current.device === 'wasm' && current.fellBack && current.model === model))) return current.promise;
   const id = MODELS[model] || MODELS.small;
   const files = new Map(); // progreso agregado de todos los archivos del modelo
   const make = async (dev) => pipeline('automatic-speech-recognition', id, {
     device: dev,
-    dtype: dev === 'webgpu' ? await webgpuDtype() : 'q8',
+    dtype: dtype || (dev === 'webgpu' ? await webgpuDtype() : 'q8'),
     progress_callback: (p) => {
       if (!cached && p.status === 'progress' && p.total) {
         files.set(p.file, [p.loaded, p.total]);
@@ -84,9 +86,9 @@ function load(model, device = 'wasm') {
 self.onmessage = async (e) => {
   const m = e.data;
   try {
-    if (m.type === 'load') { await load(m.model, m.device); return; }
+    if (m.type === 'load') { await load(m.model, m.device, m.dtype); return; }
     if (m.type === 'transcribe') {
-      const asr = await load(m.model, m.device);
+      const asr = await load(m.model, m.device, m.dtype);
       const t0 = performance.now();
       const out = await asr(m.audio, {
         language: m.lang,
