@@ -109,8 +109,11 @@ También se pueden asignar los botones Atrás/Adelante del ratón.
 
 ## Datos
 Las notas se guardan solas en el almacenamiento del navegador (IndexedDB, origen
-`http://127.0.0.1:5317`), y los audios de las notas de voz también. Usa **☰ → Guardar copia
-de seguridad** de vez en cuando (incluye los audios); la copia `.json` se recupera con **Restaurar copia**.
+`http://127.0.0.1:5317`), con sus audios e imágenes. Al arrancar, Peniwiser pide al navegador que no
+las borre aunque falte espacio. Usa **☰ → Guardar copia de seguridad** de vez en cuando: la copia
+`.peniwiser` es un zip con todas las notas, audios e imágenes, y se recupera con **Restaurar copia**
+(también lee las copias `.json` antiguas). En **Configuración → Datos y copias** se ve el espacio usado
+y se elige cada cuánto recordar la copia (por defecto, cada semana si hubo cambios).
 
 ## Archivos
 - `index.html`, `css/style.css`, `js/app.js` — la aplicación

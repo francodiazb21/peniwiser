@@ -1,0 +1,165 @@
+# Pendientes de Peniwiser
+
+Orden sugerido: de arriba abajo. La publicación va al final, cuando todo esté bien probado.
+Marca con `x` lo terminado: `- [x]`.
+
+## 1. Proteger los datos (antes que nada)
+- [x] Pedir almacenamiento persistente con `navigator.storage.persist()` al arrancar, para que el navegador no borre las notas si falta espacio.
+- [x] Mostrar en Configuración el espacio usado (`navigator.storage.estimate()`).
+- [x] Recordatorio de copia de seguridad si hace más de N días que no se hace (mientras no exista Dropbox).
+- [x] Nuevo formato de copia `.peniwiser` (zip): `nota.json` + audios e imágenes como archivos binarios, sin base64 (ocupa un 33 % menos y no carga todo en memoria). Seguir leyendo las copias `.json` antiguas.
+
+## 2. Guardar en una carpeta sincronizada (OneDrive, Google Drive, Dropbox)
+Primer paso, más sencillo que la API de Dropbox: el usuario elige una carpeta de su equipo y Peniwiser guarda
+allí las notas como archivos. Si esa carpeta está dentro de OneDrive, Google Drive para escritorio o Dropbox,
+el programa de sincronización se encarga del resto. Sin cuentas, sin OAuth y sin registrar ninguna app.
+Usa la File System Access API (`showDirectoryPicker`), así que funciona en Edge y Chrome de escritorio.
+
+- [ ] Configuración → "Carpeta de notas" → Elegir carpeta. Sugerir crear una subcarpeta `Peniwiser`
+  (p. ej. `Escritorio\Peniwiser`, que ya se sincroniza con OneDrive). El navegador no deja elegir
+  carpetas del sistema y puede negarse con la carpeta de usuario o el Escritorio entero.
+- [ ] Guardar el *handle* de la carpeta en IndexedDB para recordarla entre sesiones.
+- [ ] Permiso: al abrir, `queryPermission` / `requestPermission`. Edge y Chrome ofrecen "Permitir en
+  todas las visitas" para no volver a preguntar; si no, un aviso discreto "Toca para reconectar la carpeta".
+- [ ] Misma estructura de archivos que con Dropbox (`index.json`, `<idNota>/nota.json`, `media/…`),
+  para poder pasar de un sistema a otro sin convertir nada.
+- [ ] Escritura segura: escribir con `createWritable()` (se aplica entero al cerrar) y no escribir
+  más de una vez cada pocos segundos por nota, para no saturar la sincronización de OneDrive.
+- [ ] Detectar cambios hechos desde otro equipo: al abrir y al volver a la ventana, comparar
+  `lastModified` de los archivos con lo local y recargar lo que cambió.
+- [ ] Conflictos de OneDrive y Drive: detectar copias como `nota-NOMBREPC.json` o `nota (1).json`
+  y ofrecer abrirlas como "<nombre> (conflicto)".
+- [ ] Archivos solo en la nube (OneDrive *Archivos a petición*): al leerlos se descargan solos.
+  Mostrar "descargando…" si tarda, y probar sin conexión.
+- [ ] Mostrar en Configuración el nombre de la carpeta elegida (`handle.name`). El navegador no da la ruta completa ni puede abrirla en el Explorador.
+- [ ] Probar con: OneDrive (tu Escritorio), Google Drive para escritorio (unidad `G:` y carpeta en
+  modo espejo) y Dropbox.
+
+## 3. Almacenamiento en Dropbox por API (cuenta personal de cada usuario)
+Para la versión publicada, o en equipos sin el programa de sincronización instalado (otro navegador, otro sistema).
+**Enfoque recomendado:** API de Dropbox desde el navegador, con OAuth PKCE (no hace falta servidor ni secreto)
+y permiso *App folder* (la app solo ve `/Apps/Peniwiser`, no el resto del Dropbox del usuario).
+IndexedDB sigue siendo la caché local: la app funciona sin conexión y sincroniza cuando puede.
+
+- [ ] Registrar la app en el panel de desarrolladores de Dropbox: tipo *Scoped access*, *App folder*, permisos `files.content.read` / `files.content.write`, URI de redirección `http://127.0.0.1:5317/` (y luego la del dominio publicado).
+- [ ] Botón "Conectar Dropbox" en Configuración: OAuth PKCE con token de refresco guardado en local. Botón "Desconectar".
+- [ ] Estructura de archivos en Dropbox, una carpeta por nota:
+  ```
+  /Apps/Peniwiser/
+    index.json                 ← lista de notas (id, nombre, fechas)
+    <idNota>/nota.json         ← trazos, capas, textos, flechas, vista
+    <idNota>/thumb.png
+    <idNota>/media/<id>.webm   ← audios
+    <idNota>/media/<id>.png    ← imágenes
+  ```
+- [ ] Subida: tras el guardado local (que ya existe), poner en cola la subida de la nota con *debounce* de unos segundos. Los medios se suben una sola vez, porque no cambian.
+- [ ] Bajada: al abrir la app y al volver a la ventana, comparar `rev` y `server_modified` con lo local y bajar lo que haya cambiado. Usar `/files/list_folder` + `list_folder/continue` (cursor) para no listar todo cada vez.
+- [ ] Conflictos (misma nota editada en dos equipos): subir con `mode: update` + `rev`. Si falla, guardar la versión local como "<nombre> (conflicto)" y avisar. No sobrescribir nunca en silencio.
+- [ ] Borrado: al borrar una nota, borrar su carpeta en Dropbox (Dropbox guarda historial 30 días, así que es recuperable).
+- [ ] Indicador de estado discreto (sincronizado / pendiente / sin conexión / error) junto al título de la nota.
+- [ ] Primera conexión: si Dropbox está vacío, subir las notas locales; si ya tiene notas (otro equipo), fusionar por id.
+- [ ] Migración: con Dropbox conectado, el cambio de origen al publicar (127.0.0.1 → dominio) deja de perder notas.
+- [ ] Probar: sin internet, token caducado, dos ventanas a la vez, nota con muchos audios, límite de peticiones (error 429 → reintentar con espera).
+- [ ] Más adelante, lo mismo para las API de OneDrive (Microsoft Graph) y Google Drive, si hay usuarios que lo pidan.
+
+## 4. Rendimiento
+- [ ] Guardado incremental: hoy se reescribe la nota entera cada 900 ms. Guardar por capa (o por bloques de trazos) y solo lo que cambió. También reduce lo que se sube a Dropbox.
+- [ ] Serializar las notas grandes fuera del hilo principal (worker) para que el lápiz no note pausas.
+- [ ] Whisper con WebGPU cuando esté disponible (`device: 'webgpu'`), con WASM de respaldo. Medir la diferencia con el modelo small.
+- [ ] Cargar `ort-wasm-simd-threaded.jsep.wasm` (21 MB) solo la primera vez que se transcribe, no al abrir.
+- [ ] Prueba de esfuerzo: nota con más de 10.000 trazos, 20 capas, 50 imágenes. Medir fps al dibujar, al hacer zoom y al cambiar de nota.
+- [ ] Liberar memoria de imágenes y miniaturas de notas que no están abiertas.
+
+## 5. Funciones nuevas
+- [ ] Selección con lazo: mover, escalar, copiar y borrar trazos.
+- [ ] Buscar en las notas (las transcripciones ya son texto) y saltar al resultado.
+- [ ] Exportar a PDF y SVG, además de PNG.
+- [ ] Formas básicas (línea recta, rectángulo, círculo) manteniendo pulsado al final del trazo.
+- [ ] Más idiomas en Whisper: hoy solo se distingue inglés/español (`WHISPER_LANG`); Whisper admite unos 100.
+- [ ] Interfaz en inglés (separar los textos de la interfaz en un archivo de traducciones).
+- [ ] Bienvenida la primera vez: atajos básicos y aviso antes de descargar el modelo de voz (80/250 MB), con su progreso.
+
+## 6. Calidad del código
+- [ ] Dividir `js/app.js` (unas 4.000 líneas) en módulos ES: almacenamiento, render, herramientas, notas, voz, configuración, sincronización. Sin compilador.
+- [ ] Convertir el gancho `window.peniwiserTest` en un conjunto de pruebas automáticas con Edge headless (dibujar, deshacer, guardar y recargar, copia y restauración, sincronización simulada).
+- [ ] Control de versiones del formato de datos (`version` en `nota.json`) con migraciones, para cambios futuros sin romper notas antiguas.
+- [ ] Accesibilidad: `aria-label` en todos los botones de icono y foco visible con teclado.
+
+## 7. Pruebas antes de publicar
+- [ ] Huion Kamvas 13 (presión, botón lateral, botones asignados).
+- [ ] Ratón y trackpad sin lápiz.
+- [ ] Otra tableta (Wacom o XP-Pen) y una Surface táctil si es posible.
+- [ ] Edge y Chrome, en tema claro y oscuro.
+- [ ] Carpeta de OneDrive y Dropbox en dos equipos a la vez.
+- [ ] Una semana de uso real sin perder nada.
+
+## 8. Monetización
+Modelo *freemium*: la versión gratuita debe ser útil de verdad (compite con Whiteboard, OneNote y
+Excalidraw, que son gratis). Se cobra lo que las gratuitas no tienen: transcribir y sincronizar.
+
+**Validar antes de cobrar**
+- [ ] Beta gratuita con lista de espera (formulario o correo) para medir interés real.
+- [ ] Medir uso sin datos personales: qué funciones se usan más y cuántos vuelven a la semana.
+  Que el usuario pueda desactivarlo y avisarlo en la política de privacidad.
+- [ ] Revisar con esos datos qué va en Pro (la tabla de abajo es una propuesta inicial).
+- [ ] Comprobar los precios actuales de la competencia (Concepts, Nebo, Goodnotes para Windows, la versión de pago de Excalidraw).
+
+**Gratis / Pro (propuesta)**
+| Gratis | Pro |
+|---|---|
+| Pizarra infinita, lápiz, pincel, borrador | Transcripción de voz con Whisper |
+| Hasta 3–5 capas por nota | Capas ilimitadas |
+| Notas de voz en audio | Carpeta sincronizada (OneDrive, Drive, Dropbox) y Dropbox por API |
+| Imágenes de referencia | Exportar a PDF, SVG y PNG en alta resolución |
+| Hasta 5–10 notas | Notas ilimitadas y búsqueda en transcripciones |
+| Exportar PNG normal | Rueda de zoom y atajos de tablet ilimitados |
+| Copia de seguridad `.json` (siempre gratis: los datos son del usuario) | |
+
+- [ ] Las limitaciones nunca deben impedir abrir, exportar o hacer copia de las notas ya creadas, aunque se deje de pagar.
+- [ ] Mensajes de "función Pro" discretos, con prueba gratuita (p. ej. 14 días de Pro completo al instalar).
+
+**Precio**
+- [ ] Pago único, sin suscripción: **9 USD** (precio de lanzamiento **5 USD** para los primeros compradores o el primer mes).
+  Actualizaciones de la versión 1 incluidas.
+- [ ] Calcular el punto de amortización: (horas invertidas × valor de tu hora) ÷ lo que llega por venta.
+  Por venta llega aprox. 4,2 USD a 5 USD y 8 USD a 9 USD, descontadas comisiones (≈ 5 % + 0,50 USD en Lemon Squeezy;
+  Gumroad cobra más). Ejemplo: 100 h × 10 USD = 1.000 USD → unas 240 ventas a 5 USD o 125 a 9 USD.
+- [ ] Opcional: precios regionales más bajos para Latinoamérica (Lemon Squeezy y Paddle lo permiten).
+
+**Cobro**
+- [ ] Cuenta en Lemon Squeezy, Paddle o Gumroad: actúan como vendedor y gestionan el IVA y los impuestos de cada país.
+- [ ] Entrega de la clave: comprobar si la plataforma permite subir una lista de claves propias y entregarlas
+  una por compra. Si no, al principio enviarlas a mano por correo (con pocas ventas es viable).
+- [ ] Política de reembolsos, términos de uso, política de privacidad y correo de soporte (los exigen las plataformas).
+- [ ] Opcional: publicar en Microsoft Store con PWABuilder.
+
+**Clave numérica (sin servidor ni conexión)**
+- [ ] Formato de 16 dígitos: `NNNN-NNNN-NNNN-NNNN` = número de serie aleatorio de 10 dígitos + 6 dígitos de control
+  calculados con HMAC-SHA256(secreto, serie) mod 1.000.000. Un dígito de control simple tipo Luhn es demasiado fácil de adivinar.
+- [ ] `tools/keygen.js` (solo en tu equipo, nunca publicado): genera lotes de claves y guarda en `tools/claves.csv`
+  cuáles se han entregado y a quién. Añadir `tools/claves.csv` al `.gitignore`.
+- [ ] Al publicar, no subir la carpeta `tools/` al alojamiento (en local `serve.js` ya la bloquea).
+- [ ] En la app: Configuración → "Activar Pro" → escribir la clave. Se comprueba al instante, sin internet, y se guarda en local
+  (y dentro de la copia de seguridad, para no perderla al cambiar de equipo).
+- [ ] Lista de claves anuladas dentro de la app (reembolsos o claves filtradas), actualizada en cada versión.
+- [ ] Un solo punto en el código (`isPro()`) para decidir qué está bloqueado; fácil de cambiar sin tocar cada función.
+- [ ] Asumir el límite: el secreto va dentro de la app, así que alguien con conocimientos podría sacarlo y crear claves.
+  A 5–9 USD no compensa protegerla más; si algún día ocurre, se cambia el secreto en una versión nueva
+  y se mantienen válidas las claves ya vendidas (lista de series legítimas).
+- [ ] Probar: clave válida, con un dígito mal, con espacios o guiones, anulada, y restaurar una copia con clave en otro equipo.
+
+**Difusión**
+- [ ] Vídeos cortos: "hablo y aparece la nota junto al dibujo", la rueda de zoom y los botones de la tablet.
+- [ ] Comunidades: r/huion, r/wacom, r/XPPen, estudiantes que toman apuntes a mano y comunidades hispanohablantes.
+- [ ] Página de presentación con capturas, comparación con Whiteboard/OneNote y botón de descarga.
+- [ ] Más adelante: proponer a Huion o XP-Pen incluir Peniwiser con sus tabletas.
+
+## 9. Publicación (al final)
+- [ ] Licencia: propietaria (si se vende, no MIT) y avisos de terceros: transformers.js (Apache 2.0), ONNX Runtime (MIT), modelos de Whisper (MIT).
+- [ ] Mantener privado el repositorio de GitHub si el código no va a ser abierto.
+- [ ] Comprobar que el nombre "Peniwiser" está libre.
+- [ ] *Service worker* para que funcione sin conexión y se pueda instalar como PWA.
+- [ ] Alojamiento estático (Cloudflare Pages o Netlify) con las cabeceras COOP/COEP que hoy pone `serve.js`. GitHub Pages no permite cabeceras propias: ahí haría falta `coi-serviceworker`.
+- [ ] Añadir la URI de redirección del dominio publicado en la app de Dropbox y pedir el paso a *producción* (más de 500 usuarios).
+- [ ] Opcional: instalador de escritorio con Tauri.
+- [ ] README pensado para usuarios, con capturas y un GIF de demostración.
