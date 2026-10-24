@@ -29,6 +29,7 @@ export function buildToolbar() {
     `<button class="tbtn" data-act="undo" title="Deshacer${keyHint('edit.undo')}">${icon('undo')}</button>` +
     `<button class="tbtn" data-act="redo" title="Rehacer${keyHint('edit.redo')}">${icon('redo')}</button>`;
 
+  toolbar.style.setProperty('--tbn', toolbar.querySelectorAll('.tbtn').length); // el CSS reparte la altura
   for (const btn of toolbar.querySelectorAll('[data-tool]')) {
     const t = btn.dataset.tool;
     btn.addEventListener('pointerdown', (e) => {

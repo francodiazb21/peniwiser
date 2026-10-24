@@ -179,12 +179,20 @@ button:focus:not(:focus-visible) { outline: none; }
 .np-empty { color: var(--muted); padding: 18px 8px; text-align: center; }
 
 /* ---------- Barra de herramientas ---------- */
+/*
+ * Centrada en la franja libre bajo el menú (de 66 px hasta 14 px del borde inferior). Los botones
+ * se encogen para caber en ventanas bajas: 170 px = esa franja fuera (80) + huecos, separadores y
+ * relleno (≈ 90). --tbn (número de botones) lo pone toolbar.js. Por debajo del mínimo, se desplaza.
+ */
 #toolbar {
-  position: fixed; left: 14px; top: 50%; transform: translateY(-50%); z-index: 15;
+  position: fixed; left: 14px; top: calc(50% + 26px); transform: translateY(-50%); z-index: 15;
   display: flex; flex-direction: column; gap: 4px; padding: 6px;
+  --tb: clamp(30px, calc((100vh - 170px) / var(--tbn, 12)), 42px);
+  max-height: calc(100vh - 80px); overflow-y: auto; scrollbar-width: none;
 }
+#toolbar .tbtn svg { width: min(20px, calc(var(--tb) * .5)); height: min(20px, calc(var(--tb) * .5)); }
 .tbtn {
-  width: 42px; height: 42px; border-radius: 10px; display: grid; place-items: center;
+  width: var(--tb, 42px); height: var(--tb, 42px); flex: none; border-radius: 10px; display: grid; place-items: center;
   color: var(--muted); position: relative; touch-action: none;
   transition: background .12s, color .12s;
 }
