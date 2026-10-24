@@ -19,6 +19,7 @@ window.PENIWISER_I18N = {
       'Forma': 'Shape', 'Flecha': 'Arrow', 'Triángulo': 'Triangle',
       'Línea recta': 'Straight line', 'Rectángulo': 'Rectangle', 'Círculo': 'Circle', 'Elipse': 'Ellipse',
       'Arrastra para cambiar el tamaño': 'Drag to resize', 'Arrastra para girar': 'Drag to rotate', 'Duplicar (Ctrl+D)': 'Duplicate (Ctrl+D)', 'Borrar (Supr)': 'Delete (Del)',
+      'Mano': 'Hand', ': arrastra un trazo o una forma para moverlo; fuera de ellos mueve la pizarra': ': drag a stroke or shape to move it; elsewhere it pans the board',
       'Espejo': 'Mirror', ': traza una recta como eje de simetría y lo que dibujes se reflejará': ': draw a straight line as a symmetry axis and what you draw will be mirrored',
       'Traza una recta: será el eje del espejo (Esc cancela)': 'Draw a straight line: it will be the mirror axis (Esc cancels)',
       'Traza una recta más larga para el eje': 'Draw a longer line for the axis', 'Eje de simetría listo: lo que dibujes se reflejará': 'Symmetry axis ready: what you draw will be mirrored',
@@ -108,7 +109,7 @@ window.PENIWISER_I18N = {
 
       // acciones y atajos
       'Herramientas': 'Tools', 'Selección con lazo (mover, escalar, copiar)': 'Lasso selection (move, scale, copy)',
-      'Espejo (trazar un eje de simetría)': 'Mirror (draw a symmetry axis)',
+      'Espejo (trazar un eje de simetría)': 'Mirror (draw a symmetry axis)', 'Mano (mover trazos y formas)': 'Hand (move strokes and shapes)',
       'Volver a la herramienta anterior': 'Back to the previous tool', 'Borrador mientras se mantiene': 'Eraser while held',
       'Reducir diámetro': 'Decrease size', 'Aumentar diámetro': 'Increase size', 'Voz': 'Voice',
       'Nota de voz (mantén pulsado, o toca para el panel)': 'Voice note (hold, or tap for the panel)',
@@ -232,6 +233,7 @@ window.PENIWISER_I18N = {
       [/^Nota de voz · (.*)$/, 'Voice note · $1'],
       [/^Capa (\d+)$/, 'Layer $1'],
       [/^Eje (\d+)$/, 'Axis $1'],
+      [/^Mano \((.+?)\)(: .*)$/, (m, tr) => `Hand (${m[1]})${tr(m[2])}`],
       [/^Espejo \((.+?)\)(: .*)$/, (m, tr) => `Mirror (${m[1]})${tr(m[2])}`],
       [/^Abierta · (.*)$/, (m, tr) => `Open · ${tr(m[1])}`],
       // genérico (al final): "Acción (atajo)" y "Acción (atajo) — explicación"

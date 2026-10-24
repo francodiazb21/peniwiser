@@ -12,6 +12,7 @@ import { deleteImage, pickImage, selectImage, selectedImage } from './images.js'
 import { dict, recState, stopDictation, stopRecording, voiceDown, voiceUp } from './voice.js';
 import { addLayer, layersOpen, setLayersOpen } from './layers.js';
 import { mirrorMode, setMirrorMode } from './mirror.js';
+import { handMode, setHandMode } from './hand.js';
 import { menuOpen, newNote, toggleMenu, updateMenuKeys, updateMenuSegs } from './notes.js';
 import { exportPDF, exportPNG, exportSVG } from './export.js';
 import { closeDialog, dialogOpen } from './dialogs.js';
@@ -53,6 +54,7 @@ export const ACTIONS = [
   { id: 'tool.eraser', group: 'Herramientas', label: 'Borrador', run: () => pickTool('eraser') },
   { id: 'tool.shape', group: 'Herramientas', label: 'Formas', run: () => pickTool('shape') },
   { id: 'tool.lasso', group: 'Herramientas', label: 'Selección con lazo (mover, escalar, copiar)', run: () => setLasso(!lassoMode) },
+  { id: 'tool.hand', group: 'Herramientas', label: 'Mano (mover trazos y formas)', run: () => setHandMode(!handMode) },
   { id: 'tool.mirror', group: 'Herramientas', label: 'Espejo (trazar un eje de simetría)', run: () => setMirrorMode(!mirrorMode) },
   { id: 'tool.swap', group: 'Herramientas', label: 'Volver a la herramienta anterior', run: () => pickTool(prevTool && prevTool !== prefs.tool ? prevTool : prefs.tool === 'pen' ? 'eraser' : 'pen') },
   {
@@ -200,6 +202,7 @@ addEventListener('keydown', (e) => {
   if (sel && (k === 'delete' || k === 'backspace')) { e.preventDefault(); deleteSelection(); return; }
   if (sel && k === 'escape') { e.preventDefault(); clearSelection(); return; }
   if (mirrorMode && k === 'escape') { e.preventDefault(); setMirrorMode(false); return; }
+  if (handMode && k === 'escape') { e.preventDefault(); setHandMode(false); return; }
   if (sel && e.ctrlKey && e.code === 'KeyD') { e.preventDefault(); duplicateSelection(); return; }
   if (MOD_CODES.test(e.code)) return;
   const combo = comboOf(e, e.code);

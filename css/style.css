@@ -607,6 +607,9 @@ button:focus:not(:focus-visible) { outline: none; }
 #lassoSel .ls-path { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 #lassoSel .ls-path path { fill: color-mix(in srgb, var(--accent) 8%, transparent); stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 5 4; }
 #board.lasso, #board.mirror { cursor: crosshair; }
+#board.hand { cursor: grab; }
+#board.hand.hand-over { cursor: move; }
+#board.hand.moving { cursor: grabbing; }
 
 /* ---------- Dibujo en espejo ---------- */
 #mirrorAxes { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none; overflow: visible; }

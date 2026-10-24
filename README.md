@@ -20,6 +20,7 @@ Configuración → Bluetooth y dispositivos → Lápiz y Windows Ink.
 | Lápiz / Pincel / Borrador | P · B · E (o la barra izquierda) |
 | Formas | F (mantén pulsado el botón para elegir línea, flecha, rectángulo, círculo, elipse o triángulo) |
 | Selección con lazo | S (o el botón bajo las formas) |
+| Mover un trazo o una forma | H (mano): arrástralo; fuera de los trazos mueve la pizarra |
 | Dibujo en espejo | Y (o el botón bajo el lazo): traza una recta como eje |
 | Formas | Al final de un trazo, deja el lápiz quieto medio segundo |
 | Opciones de herramienta | Mantener pulsado el botón (color, diámetro, opacidad) |
@@ -169,7 +170,7 @@ conexión o con error. (El botón aparece cuando la app está registrada en Drop
   - base: `util.js` (utilidades, iconos), `prefs.js` (preferencias, idioma, avisos), `dom.js` (elementos de la página)
   - datos: `store.js` (IndexedDB), `note.js` (modelo de nota y guardado), `backup.js` (copias), `sync.js` (carpeta sincronizada)
   - dibujo: `strokes.js` (geometría de los trazos), `render.js` (pintado, vista, zoom), `input.js` (lápiz, ratón, táctil, formas),
-    `history.js` (deshacer), `lasso.js`, `mirror.js` (dibujo en espejo), `toolbar.js`
+    `history.js` (deshacer), `lasso.js`, `hand.js` (mano: mover trazos), `mirror.js` (dibujo en espejo), `toolbar.js`
   - contenido: `texts.js` (notas de texto y flechas), `images.js`, `voice.js` (dictado, micrófono, notas de voz), `layers.js`
   - interfaz: `notes.js` (menú y lista de notas), `export.js` (PNG, SVG, PDF), `keys.js` (tema y atajos), `dialogs.js`, `settings.js`
 - `js/i18n.js` — traducciones de la interfaz (el español está en el código; aquí, el inglés)

@@ -8,6 +8,7 @@ import { pushHistory } from './history.js';
 import { lassoDown, lassoMode, lassoMove, lassoUp } from './lasso.js';
 import { lastPointer } from './texts.js';
 import { renderLayersPanel } from './layers.js';
+import { handDown, handHover, handMode, handMove, handUp } from './hand.js';
 import { liveReflections, mirrorDown, mirrorMode, mirrorMove, mirrorUp, reflectPt, reflectPts } from './mirror.js';
 
 /* ============================ entrada: lápiz / ratón / táctil ============================ */
@@ -43,6 +44,7 @@ board.addEventListener('pointerdown', (e) => {
   }
   if (e.button !== 0 && e.button !== 5) return;
   const eraserEnd = e.button === 5 || (e.buttons & 32);
+  if (handMode && !eraserEnd) { handDown(e); return; }
   if (mirrorMode && !eraserEnd) { mirrorDown(e); return; }
   if (lassoMode && !eraserEnd) { lassoDown(e); return; }
   startStroke(e, eraserEnd ? 'eraser' : prefs.tool);
@@ -52,6 +54,7 @@ board.addEventListener('pointermove', (e) => {
   if (e.pointerType === 'touch') { touchMove(e); return; }
   const sideEraser = (e.buttons & 32) || (e.pointerType === 'pen' && (e.buttons & 2) && prefs.penSide === 'eraser');
   if (!live || live.kind !== 'pan') moveCursor(e.clientX, e.clientY, sideEraser ? 'eraser' : null);
+  if (handMode && !live) handHover(e);
   if (!live || e.pointerId !== live.id) return;
   if (live.kind === 'pan') {
     view.x += e.clientX - live.x; view.y += e.clientY - live.y;
@@ -73,6 +76,8 @@ board.addEventListener('pointermove', (e) => {
     for (const ev of list) lassoMove(ev);
   } else if (live.kind === 'mirror') {
     mirrorMove(e);
+  } else if (live.kind === 'move') {
+    handMove(e);
   }
 });
 
@@ -84,6 +89,7 @@ export const endPointer = (e) => {
   else if (live.kind === 'erase') finishErase();
   else if (live.kind === 'lasso') lassoUp();
   else if (live.kind === 'mirror') mirrorUp();
+  else if (live.kind === 'move') handUp();
 };
 board.addEventListener('pointerup', endPointer);
 board.addEventListener('pointercancel', endPointer);
@@ -372,7 +378,7 @@ export function finishErase() {
 
 /* ---- cursor ---- */
 export function moveCursor(x, y, forceTool) {
-  if ((lassoMode || mirrorMode) && !forceTool) { cursorEl.hidden = true; return; }
+  if ((lassoMode || mirrorMode || handMode) && !forceTool) { cursorEl.hidden = true; return; }
   const t = forceTool || prefs.tool;
   const size = Math.max(prefs.tools[t].size, 5);
   cursorEl.style.width = cursorEl.style.height = size + 'px';

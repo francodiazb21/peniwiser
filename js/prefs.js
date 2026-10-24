@@ -45,6 +45,7 @@ export const DEFAULT_KEYS = {
   'tool.shape': ['KeyF', 'Digit4'],
   'tool.swap': ['KeyX'],
   'tool.lasso': ['KeyS'],
+  'tool.hand': ['KeyH'],
   'tool.mirror': ['KeyY'],
   'hold.eraser': [],
   'size.down': ['BracketLeft'],

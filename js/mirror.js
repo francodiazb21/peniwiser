@@ -8,6 +8,7 @@ import { live, setLive } from './input.js';
 import { closeFlyout, updateToolbar } from './toolbar.js';
 import { lassoMode, setLasso } from './lasso.js';
 import { renderLayersPanel } from './layers.js';
+import { handMode, setHandMode } from './hand.js';
 
 /* ============================ dibujo en espejo ============================ */
 /*
@@ -25,6 +26,7 @@ export function setMirrorMode(on) {
   if (mirrorMode === on) return;
   mirrorMode = on;
   if (on && lassoMode) setLasso(false);
+  if (on && handMode) setHandMode(false);
   board.classList.toggle('mirror', on);
   if (on) { closeFlyout(); cursorEl.hidden = true; toast('Traza una recta: será el eje del espejo (Esc cancela)'); }
   updateToolbar();
