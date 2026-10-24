@@ -62,6 +62,7 @@ board.addEventListener('pointermove', (e) => {
   const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
   const list = evs.length ? evs : [e];
   if (live.kind === 'draw') {
+    if (live.shape) { dragShape(e); return; }
     if (live.snapped) { adjustShape(e); return; }
     for (const ev of list) addPoint(ev);
     advanceLive();
@@ -145,6 +146,11 @@ export function startStroke(e, toolName) {
   shapeStop();
   live = { kind: 'draw', id: e.pointerId, layer, stroke, sm: null, b: newBuilder(), tail: null, mirrors: liveReflections() };
   invalidateLive();
+  if (toolName === 'shape') {
+    live.shape = { kind: t.kind, x0: w.x, y0: w.y, sx: e.clientX, sy: e.clientY, moved: false };
+    setLivePoints(dragShapePoints(t.kind, w.x, w.y, w.x, w.y, stroke.size));
+    return;
+  }
   addPoint(e);
   advanceLive();
 }
@@ -179,7 +185,7 @@ export function advanceLive() {
  * lápiz, la forma se ajusta: la línea sigue a la punta y las cerradas cambian de tamaño.
  */
 export const SHAPE_HOLD_MS = 550;
-export const SHAPE_NAMES = { line: 'Línea recta', rect: 'Rectángulo', circle: 'Círculo', ellipse: 'Elipse' };
+export const SHAPE_NAMES = { line: 'Línea recta', arrow: 'Flecha', rect: 'Rectángulo', circle: 'Círculo', ellipse: 'Elipse', triangle: 'Triángulo' };
 export let shapeTimer = 0, shapeAnchor = null;
 export function shapeWatch(e) {
   if (!prefs.shapes || !live || live.kind !== 'draw' || live.snapped || live.stroke.tool === 'eraser') return;
@@ -233,19 +239,51 @@ export function shapePoints(s) {
   if (s.kind === 'line') {
     for (let i = 0; i <= 16; i++) P(s.sx + ((s.ex - s.sx) * i) / 16, s.sy + ((s.ey - s.sy) * i) / 16);
   } else if (s.kind === 'rect') {
-    const c = [[s.cx - s.rx, s.cy - s.ry], [s.cx + s.rx, s.cy - s.ry], [s.cx + s.rx, s.cy + s.ry], [s.cx - s.rx, s.cy + s.ry]];
-    for (let e = 0; e < 4; e++) {
-      const [ax, ay] = c[e], [bx, by] = c[(e + 1) % 4];
-      // puntos más juntos cerca de las esquinas: así quedan casi en ángulo recto
-      for (const t of [0, 0.01, 0.03, 0.25, 0.5, 0.75, 0.97, 0.99]) P(ax + (bx - ax) * t, ay + (by - ay) * t);
-    }
-    P(c[0][0], c[0][1]); P(c[0][0] + (c[1][0] - c[0][0]) * 0.01, c[0][1]);
+    return polyPoints([[s.cx - s.rx, s.cy - s.ry], [s.cx + s.rx, s.cy - s.ry], [s.cx + s.rx, s.cy + s.ry], [s.cx - s.rx, s.cy + s.ry]], true, s.p);
   } else {
     for (let i = 0; i <= 72; i++) { const a = (i / 72) * TAU - Math.PI / 2; P(s.cx + Math.cos(a) * s.rx, s.cy + Math.sin(a) * s.ry); }
     P(s.cx + Math.cos(TAU / 72 - Math.PI / 2) * s.rx, s.cy + Math.sin(TAU / 72 - Math.PI / 2) * s.ry); // solapar el cierre
   }
   return out;
 }
+/** Puntos de una línea quebrada (cerrada o no) con las esquinas casi en ángulo vivo. */
+export function polyPoints(c, closed, p) {
+  const out = [], P = (x, y) => out.push(x, y, p), n = c.length;
+  for (let e = 0; e < (closed ? n : n - 1); e++) {
+    const [ax, ay] = c[e], [bx, by] = c[(e + 1) % n];
+    // puntos más juntos cerca de las esquinas: así quedan casi en ángulo recto
+    for (const t of [0, 0.01, 0.03, 0.25, 0.5, 0.75, 0.97, 0.99]) P(ax + (bx - ax) * t, ay + (by - ay) * t);
+  }
+  if (closed) { P(c[0][0], c[0][1]); P(c[0][0] + (c[1][0] - c[0][0]) * 0.01, c[0][1] + (c[1][1] - c[0][1]) * 0.01); }
+  else P(c[n - 1][0], c[n - 1][1]);
+  return out;
+}
+
+/* ---- herramienta Formas: se arrastra de una esquina a la otra (línea y flecha: de punta a punta) ---- */
+export const SHAPE_KINDS = ['line', 'arrow', 'rect', 'circle', 'ellipse', 'triangle'];
+export function dragShapePoints(kind, x0, y0, x1, y1, size) {
+  if (kind === 'line') return shapePoints({ kind, p: 1, sx: x0, sy: y0, ex: x1, ey: y1 });
+  if (kind === 'arrow') {
+    const L = Math.hypot(x1 - x0, y1 - y0), a = Math.atan2(y1 - y0, x1 - x0);
+    const h = Math.min(L * 0.35, Math.max(size * 4, L * 0.18)), w = deg2rad(28);
+    const hl = [x1 - Math.cos(a - w) * h, y1 - Math.sin(a - w) * h], hr = [x1 - Math.cos(a + w) * h, y1 - Math.sin(a + w) * h];
+    return polyPoints([[x0, y0], [x1, y1], hl, [x1, y1], hr], false, 1);
+  }
+  if (kind === 'circle') { // cuadrado: el lado mayor del arrastre
+    const r = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0));
+    x1 = x0 + (x1 < x0 ? -r : r); y1 = y0 + (y1 < y0 ? -r : r);
+  }
+  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, rx = Math.abs(x1 - x0) / 2, ry = Math.abs(y1 - y0) / 2;
+  if (kind === 'triangle') return polyPoints([[cx, cy - ry], [cx + rx, cy + ry], [cx - rx, cy + ry]], true, 1);
+  return shapePoints({ kind: kind === 'rect' ? 'rect' : 'ellipse', p: 1, cx, cy, rx, ry });
+}
+const deg2rad = (d) => (d * Math.PI) / 180;
+export function dragShape(e) {
+  const sh = live.shape, w = screenToWorld(e.clientX, e.clientY);
+  if (Math.hypot(e.clientX - sh.sx, e.clientY - sh.sy) >= 3) sh.moved = true;
+  setLivePoints(dragShapePoints(sh.kind, sh.x0, sh.y0, w.x, w.y, live.stroke.size));
+}
+
 /** Sustituye los puntos del trazo en curso y reconstruye su dibujo. */
 export function setLivePoints(pts) {
   const st = live.stroke, n = pts.length / 3;
@@ -283,6 +321,7 @@ export function finishStroke() {
   shapeStop();
   const { stroke, layer, mirrors } = live;
   const pts = stroke.pts;
+  if (live.shape && !live.shape.moved) { live = null; invalidateLive(); requestLayer(layer); return; } // un toque sin arrastrar
   // terminar exactamente donde se levantó el lápiz (salvo si se convirtió en forma)
   if (live.lastRaw && pts.length >= 3 && !live.snapped) {
     const lx = pts[pts.length - 3], ly = pts[pts.length - 2];

@@ -24,7 +24,7 @@ export function setTheme(t) {
   // la tinta por defecto cambia con el fondo para seguir siendo visible
   if (prev !== t) {
     const from = t === 'dark' ? INK_LIGHT : INK_DARK, to = t === 'dark' ? INK_DARK : INK_LIGHT;
-    for (const k of ['pen', 'brush']) if (prefs.tools[k].color.toLowerCase() === from) prefs.tools[k].color = to;
+    for (const k of ['pen', 'brush', 'shape']) if (prefs.tools[k].color.toLowerCase() === from) prefs.tools[k].color = to;
   }
   savePrefs();
   applyTheme();
@@ -51,6 +51,7 @@ export const ACTIONS = [
   { id: 'tool.pen', group: 'Herramientas', label: 'Lápiz', run: () => pickTool('pen') },
   { id: 'tool.brush', group: 'Herramientas', label: 'Pincel', run: () => pickTool('brush') },
   { id: 'tool.eraser', group: 'Herramientas', label: 'Borrador', run: () => pickTool('eraser') },
+  { id: 'tool.shape', group: 'Herramientas', label: 'Formas', run: () => pickTool('shape') },
   { id: 'tool.lasso', group: 'Herramientas', label: 'Selección con lazo (mover, escalar, copiar)', run: () => setLasso(!lassoMode) },
   { id: 'tool.mirror', group: 'Herramientas', label: 'Espejo (trazar un eje de simetría)', run: () => setMirrorMode(!mirrorMode) },
   { id: 'tool.swap', group: 'Herramientas', label: 'Volver a la herramienta anterior', run: () => pickTool(prevTool && prevTool !== prefs.tool ? prevTool : prefs.tool === 'pen' ? 'eraser' : 'pen') },

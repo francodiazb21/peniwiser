@@ -9,6 +9,7 @@ import { pickImage } from './images.js';
 import { bindHoldButton, updateVoiceButton } from './voice.js';
 import { keyHint } from './keys.js';
 import { mirrorMode, setMirrorMode } from './mirror.js';
+import { SHAPE_KINDS, SHAPE_NAMES, dragShapePoints } from './input.js';
 
 /* ============================ barra de herramientas ============================ */
 export let holdTimer = 0, press = null;
@@ -106,6 +107,8 @@ export function openFlyout(t) {
         <button data-v="stroke">Trazos completos</button><button data-v="area">Área</button>
       </div>
       <div class="hint"></div>` : `
+      ${t === 'shape' ? `<div class="fly-label">Forma</div>
+      <div class="seg seg-shapes" data-k="kind">${SHAPE_KINDS.map((k) => `<button data-v="${k}" title="${SHAPE_NAMES[k]}" aria-label="${SHAPE_NAMES[k]}">${icon('sh_' + k)}</button>`).join('')}</div>` : ''}
       <div class="fly-label">Color</div>
       <div class="swatches">
         ${PALETTE.map((c) => `<button class="sw" data-c="${c}" style="--c:${c}" title="${c}"></button>`).join('')}
@@ -127,6 +130,7 @@ export function openFlyout(t) {
   const custom = flyout.querySelector('.sw.custom input');
   if (custom) custom.addEventListener('input', () => { s.color = custom.value; changed(); });
   for (const b of flyout.querySelectorAll('.seg[data-k="mode"] button')) b.addEventListener('click', () => { s.mode = b.dataset.v; changed(); });
+  for (const b of flyout.querySelectorAll('.seg[data-k="kind"] button')) b.addEventListener('click', () => { s.kind = b.dataset.v; changed(); });
 
   function changed() { savePrefs(); updateToolbar(); refreshFlyout(); }
   flyout.hidden = false;
@@ -140,6 +144,7 @@ export function refreshFlyout() {
   flyout.querySelector('[data-out="size"]').textContent = s.size + ' px';
   flyout.querySelector('[data-out="opacity"]').textContent = Math.round(s.opacity * 100) + '%';
   for (const r of flyout.querySelectorAll('.range')) setRangeFill(r);
+  for (const b of flyout.querySelectorAll('.seg[data-k="kind"] button')) b.classList.toggle('on', b.dataset.v === s.kind);
   for (const b of flyout.querySelectorAll('.sw[data-c]')) b.classList.toggle('on', b.dataset.c.toLowerCase() === String(s.color).toLowerCase());
   const custom = flyout.querySelector('.sw.custom');
   if (custom) {
@@ -191,6 +196,13 @@ export function drawPreview() {
   }
   const size = Math.min(s.size, H - 14);
   const st = { id: 'p', tool: t, color: s.color, opacity: s.opacity, size, pts: [] };
+  if (t === 'shape') {
+    const m = Math.max(size / 2 + 6, 10), line = s.kind === 'line' || s.kind === 'arrow';
+    st.pts = line ? dragShapePoints(s.kind, W / 2 - 50, H - m, W / 2 + 50, m, size) : dragShapePoints(s.kind, W / 2 - 46, m, W / 2 + 46, H - m, size);
+    buildStroke(st, true);
+    drawStrokes(ctx, [st], v, W, H, d);
+    return;
+  }
   const N = 60;
   for (let i = 0; i <= N; i++) {
     const k = i / N;

@@ -226,6 +226,9 @@ button:focus:not(:focus-visible) { outline: none; }
 .sw.custom input { opacity: 0; width: 100%; height: 100%; cursor: pointer; position: absolute; inset: 0; }
 .hint { color: var(--muted); font-size: 11.5px; margin-top: 6px; }
 #flyout .seg { margin-top: 6px; }
+#flyout .seg-shapes { margin: 6px 0 4px; }
+#flyout .seg-shapes button { padding: 5px 0; display: grid; place-items: center; }
+#flyout .seg-shapes svg { width: 18px; height: 18px; }
 
 .range { -webkit-appearance: none; appearance: none; width: 100%; height: 22px; background: none; margin: 0; cursor: pointer; }
 .range::-webkit-slider-runnable-track { height: 4px; border-radius: 4px; background: linear-gradient(var(--accent), var(--accent)) 0 / var(--p, 50%) 100% no-repeat, var(--track); }

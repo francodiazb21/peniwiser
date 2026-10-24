@@ -16,6 +16,7 @@ window.PENIWISER_I18N = {
       '— mantén pulsado para opciones': '— hold for options', 'Agregar imagen (lienzo o referencia)': 'Add image (canvas or reference)',
       'Deshacer': 'Undo', 'Rehacer': 'Redo', 'Selección con lazo': 'Lasso selection',
       ': rodea trazos para moverlos, escalarlos, copiarlos o borrarlos': ': circle strokes to move, scale, copy or delete them',
+      'Forma': 'Shape', 'Flecha': 'Arrow', 'Triángulo': 'Triangle',
       'Línea recta': 'Straight line', 'Rectángulo': 'Rectangle', 'Círculo': 'Circle', 'Elipse': 'Ellipse',
       'Arrastra para cambiar el tamaño': 'Drag to resize', 'Duplicar (Ctrl+D)': 'Duplicate (Ctrl+D)', 'Borrar (Supr)': 'Delete (Del)',
       'Espejo': 'Mirror', ': traza una recta como eje de simetría y lo que dibujes se reflejará': ': draw a straight line as a symmetry axis and what you draw will be mirrored',

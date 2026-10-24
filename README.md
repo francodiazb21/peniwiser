@@ -18,7 +18,8 @@ Configuración → Bluetooth y dispositivos → Lápiz y Windows Ink.
 | Acción | Cómo |
 |---|---|
 | Lápiz / Pincel / Borrador | P · B · E (o la barra izquierda) |
-| Selección con lazo | S (o el botón bajo el borrador) |
+| Formas | F (mantén pulsado el botón para elegir línea, flecha, rectángulo, círculo, elipse o triángulo) |
+| Selección con lazo | S (o el botón bajo las formas) |
 | Dibujo en espejo | Y (o el botón bajo el lazo): traza una recta como eje |
 | Formas | Al final de un trazo, deja el lápiz quieto medio segundo |
 | Opciones de herramienta | Mantener pulsado el botón (color, diámetro, opacidad) |
@@ -49,7 +50,10 @@ apartado *Espejo · ejes de simetría*: el ojo los activa o desactiva, doble cli
 papelera los quita. Con varios ejes activos, cada uno añade su reflejo. Los ejes no salen al exportar.
 
 ## Formas
-Al terminar un trazo, deja el lápiz quieto sin levantarlo: se convierte en **línea recta,
+Con la herramienta **Formas** (F) arrastra de una esquina a la otra (la línea y la flecha, de punta a
+punta). Mantén pulsado su botón para elegir la forma, el color, el grosor y la opacidad. Respeta el espejo.
+
+Además, con el lápiz o el pincel: al terminar un trazo, deja el lápiz quieto sin levantarlo: se convierte en **línea recta,
 rectángulo, círculo o elipse** si se parece lo bastante. Sin levantarlo, la línea sigue a la
 punta y las formas cerradas cambian de tamaño. Se desactiva en Configuración → Lápiz y notas.
 
