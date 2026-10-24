@@ -9,6 +9,7 @@ import { setRangeFill } from './toolbar.js';
 import { deleteText, fmtDur, goToText, isAudio, renderTexts, selectedText, setSelectedText, textById } from './texts.js';
 import { commitImgState, deleteImage, goToImage, imgState, pickImage, selectImage, selectedImage } from './images.js';
 import { startDictation, startRecording } from './voice.js';
+import { deleteMirror, goToMirror, mirrorRows, setMirrorMode, setMirrorVisible } from './mirror.js';
 
 /* ============================ panel de capas ============================ */
 export let layersOpen = false, layersTimer = 0, renamingLayer = false;
@@ -34,6 +35,8 @@ export function buildLayersPanel() {
           <button class="ibtn" data-act="del" title="Eliminar capa">${icon('trash')}</button>
         </div>
       </div>
+      <div class="lb-section"><span>Espejo · ejes de simetría</span><button class="ibtn" data-act="addmirror" title="Nuevo eje de simetría">${icon('plus')}</button></div>
+      <div class="lb-mirrors"></div>
       <div class="lb-section"><span>Imágenes · debajo del dibujo</span><button class="ibtn" data-act="addimg" title="Agregar imagen">${icon('plus')}</button></div>
       <div class="lb-imgs"></div>
     </div>`;
@@ -49,6 +52,21 @@ export function buildLayersPanel() {
   body.querySelector('[data-act="tvoice"]').addEventListener('click', () => { setLayersOpen(false); startDictation(null); });
   body.querySelector('[data-act="trec"]').addEventListener('click', () => { setLayersOpen(false); startRecording(); });
   body.querySelector('[data-act="addimg"]').addEventListener('click', pickImage);
+  body.querySelector('[data-act="addmirror"]').addEventListener('click', () => { setLayersOpen(false); setMirrorMode(true); });
+  const mirrors = body.querySelector('.lb-mirrors');
+  mirrors.addEventListener('click', (e) => {
+    const row = e.target.closest('.mrow');
+    const m = row && note.mirrors.find((x) => x.id === row.dataset.id);
+    if (!m) return;
+    if (e.target.closest('.meye')) setMirrorVisible(m, !m.visible);
+    else if (e.target.closest('.mdel')) deleteMirror(m);
+    else if (!e.target.closest('input')) goToMirror(m);
+  });
+  mirrors.addEventListener('dblclick', (e) => {
+    const name = e.target.closest('.mname');
+    const m = name && note.mirrors.find((x) => x.id === name.closest('.mrow').dataset.id);
+    if (m) inlineRename(name, m.name, (v) => { m.name = v; scheduleSave(true); renderLayersPanel(); }, (on) => { renamingLayer = on; });
+  });
   body.querySelector('.lb-imgs').addEventListener('click', (e) => {
     const row = e.target.closest('.irow');
     const im = row && note.images.find((x) => x.id === row.dataset.id);
@@ -150,6 +168,7 @@ export function renderLayersPanel() {
       <span class="lname" title="Doble clic para renombrar">${esc(l.name)}</span>
       <button class="ibtn ldel" title="Eliminar capa" ${note.layers.length < 2 ? 'disabled' : ''}>${icon('trash')}</button>
     </div>`).join('');
+  layersEl.querySelector('.lb-mirrors').innerHTML = mirrorRows();
   // imágenes (la de arriba de la lista se dibuja encima de las demás)
   const imgs = layersEl.querySelector('.lb-imgs');
   imgs.innerHTML = note.images.length ? note.images.slice().reverse().map((im) => `

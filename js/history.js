@@ -2,7 +2,7 @@ import { history, note, scheduleSave } from './note.js';
 import { requestRender, syncLayerCanvases } from './render.js';
 import { live } from './input.js';
 import { clearSelection, selDrag } from './lasso.js';
-import { updateUndoButtons } from './toolbar.js';
+import { updateToolbar, updateUndoButtons } from './toolbar.js';
 import { aiming, applyTextState, placing, renderTexts, resizeDrag, selectedText, setSelectedText, tipDrag } from './texts.js';
 import { imgDrag, selectImage, selectedImage, syncImgBar } from './images.js';
 import { renderLayersPanel } from './layers.js';
@@ -82,6 +82,13 @@ export function applyAction(a, forward) {
       else { removeFrom(note.images, a.im); if (selectedImage === a.im) selectImage(null); }
       break;
     }
+    case 'addMirror':
+    case 'delMirror': {
+      const insert = (a.type === 'addMirror') === forward;
+      if (insert) note.mirrors.splice(Math.min(a.index, note.mirrors.length), 0, a.m);
+      else removeFrom(note.mirrors, a.m);
+      break;
+    }
     case 'imgState':
       Object.assign(a.im, forward ? a.after : a.before);
       if (selectedImage === a.im) syncImgBar();
@@ -112,4 +119,5 @@ export function afterHistory() {
   requestRender();
   scheduleSave(true);
   updateUndoButtons();
+  updateToolbar();
 }

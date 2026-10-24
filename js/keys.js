@@ -11,6 +11,7 @@ import { aiming, deleteText, dropPlacing, finishAim, lastPointer, placing, selec
 import { deleteImage, pickImage, selectImage, selectedImage } from './images.js';
 import { dict, recState, stopDictation, stopRecording, voiceDown, voiceUp } from './voice.js';
 import { addLayer, layersOpen, setLayersOpen } from './layers.js';
+import { mirrorMode, setMirrorMode } from './mirror.js';
 import { menuOpen, newNote, toggleMenu, updateMenuKeys, updateMenuSegs } from './notes.js';
 import { exportPDF, exportPNG, exportSVG } from './export.js';
 import { closeDialog, dialogOpen } from './dialogs.js';
@@ -51,6 +52,7 @@ export const ACTIONS = [
   { id: 'tool.brush', group: 'Herramientas', label: 'Pincel', run: () => pickTool('brush') },
   { id: 'tool.eraser', group: 'Herramientas', label: 'Borrador', run: () => pickTool('eraser') },
   { id: 'tool.lasso', group: 'Herramientas', label: 'Selección con lazo (mover, escalar, copiar)', run: () => setLasso(!lassoMode) },
+  { id: 'tool.mirror', group: 'Herramientas', label: 'Espejo (trazar un eje de simetría)', run: () => setMirrorMode(!mirrorMode) },
   { id: 'tool.swap', group: 'Herramientas', label: 'Volver a la herramienta anterior', run: () => pickTool(prevTool && prevTool !== prefs.tool ? prevTool : prefs.tool === 'pen' ? 'eraser' : 'pen') },
   {
     id: 'hold.eraser', group: 'Herramientas', label: 'Borrador mientras se mantiene', hold: true,
@@ -196,6 +198,7 @@ addEventListener('keydown', (e) => {
   if (selectedText && (k === 'delete' || k === 'backspace')) { e.preventDefault(); deleteText(selectedText); return; }
   if (sel && (k === 'delete' || k === 'backspace')) { e.preventDefault(); deleteSelection(); return; }
   if (sel && k === 'escape') { e.preventDefault(); clearSelection(); return; }
+  if (mirrorMode && k === 'escape') { e.preventDefault(); setMirrorMode(false); return; }
   if (sel && e.ctrlKey && e.code === 'KeyD') { e.preventDefault(); duplicateSelection(); return; }
   if (MOD_CODES.test(e.code)) return;
   const combo = comboOf(e, e.code);

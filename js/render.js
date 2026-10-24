@@ -10,6 +10,7 @@ import { drawTexts, lastPointer, renderTexts } from './texts.js';
 import { positionImgSel } from './images.js';
 import { layersOpen, renderLayersPanel, scheduleLayerThumbs } from './layers.js';
 import { settingsOpen } from './settings.js';
+import { reflectPt, renderMirrors } from './mirror.js';
 
 /* ============================ lienzos ============================ */
 export const bgCanvas = document.createElement('canvas');
@@ -88,6 +89,7 @@ export function flush() {
     else if (view.scale === rendered.scale && !rendered.zoomed) shiftRender();
     else zoomPreview();
     renderTexts();
+    renderMirrors();
     positionImgSel();
     positionSel();
     updateZoom();
@@ -241,11 +243,17 @@ export function matchSize(dst, src) {
 }
 /** Rellena un Path2D del trazo en curso (coordenadas locales) en el lienzo dado, opaco. */
 export function fillLive(canvas, path) {
-  const st = live.stroke, s = view.scale, d = dpr();
+  const st = live.stroke, s = view.scale, d = dpr(), k = s * d;
   const ctx = canvas.getContext('2d');
-  ctx.setTransform(s * d, 0, 0, s * d, (st.ox * s + view.x) * d, (st.oy * s + view.y) * d);
+  ctx.setTransform(k, 0, 0, k, (st.ox * s + view.x) * d, (st.oy * s + view.y) * d);
   ctx.fillStyle = st.tool === 'eraser' ? '#000' : st.color;
   ctx.fill(path);
+  // dibujo en espejo: el mismo contorno con la reflexión de cada eje (sin construir otro trazo)
+  for (const r of live.mirrors) {
+    const [cx, cy] = reflectPt(r, st.ox, st.oy);
+    ctx.setTransform(k * r.a, k * r.b, k * r.b, -k * r.a, (cx * s + view.x) * d, (cy * s + view.y) * d);
+    ctx.fill(path);
+  }
   ctx.setTransform(1, 0, 0, 1, 0, 0);
 }
 

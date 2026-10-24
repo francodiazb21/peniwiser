@@ -18,6 +18,10 @@ window.PENIWISER_I18N = {
       ': rodea trazos para moverlos, escalarlos, copiarlos o borrarlos': ': circle strokes to move, scale, copy or delete them',
       'Línea recta': 'Straight line', 'Rectángulo': 'Rectangle', 'Círculo': 'Circle', 'Elipse': 'Ellipse',
       'Arrastra para cambiar el tamaño': 'Drag to resize', 'Duplicar (Ctrl+D)': 'Duplicate (Ctrl+D)', 'Borrar (Supr)': 'Delete (Del)',
+      'Espejo': 'Mirror', ': traza una recta como eje de simetría y lo que dibujes se reflejará': ': draw a straight line as a symmetry axis and what you draw will be mirrored',
+      'Traza una recta: será el eje del espejo (Esc cancela)': 'Draw a straight line: it will be the mirror axis (Esc cancels)',
+      'Traza una recta más larga para el eje': 'Draw a longer line for the axis', 'Eje de simetría listo: lo que dibujes se reflejará': 'Symmetry axis ready: what you draw will be mirrored',
+      'Eje': 'Axis', 'Eje eliminado · Ctrl+Z para deshacer': 'Axis deleted · Ctrl+Z to undo',
       'Listo': 'Done', '1 trazo': '1 stroke', 'Trazos copiados · Ctrl+V para pegar': 'Strokes copied · Ctrl+V to paste',
 
       // notas de texto y voz
@@ -66,6 +70,9 @@ window.PENIWISER_I18N = {
       'Tocar para mover, redimensionar o cambiar la opacidad': 'Tap to move, resize or change opacity',
       'Agrega una imagen para usarla como lienzo o referencia.': 'Add an image to use as a canvas or reference.',
       'Debe quedar al menos una capa': 'There must be at least one layer', 'Capa vaciada · Ctrl+Z para deshacer': 'Layer cleared · Ctrl+Z to undo',
+      'Espejo · ejes de simetría': 'Mirror · symmetry axes', 'Nuevo eje de simetría': 'New symmetry axis', 'Ir al eje': 'Go to the axis',
+      'Eliminar eje': 'Delete axis', 'Activar': 'Turn on', 'Desactivar': 'Turn off',
+      'Traza una recta con la herramienta Espejo para dibujar en simetría.': 'Draw a straight line with the Mirror tool to draw symmetrically.',
       'Mostrar u ocultar': 'Show or hide', 'Ocultar': 'Hide', 'Mostrar': 'Show',
 
       // menú y notas
@@ -100,6 +107,7 @@ window.PENIWISER_I18N = {
 
       // acciones y atajos
       'Herramientas': 'Tools', 'Selección con lazo (mover, escalar, copiar)': 'Lasso selection (move, scale, copy)',
+      'Espejo (trazar un eje de simetría)': 'Mirror (draw a symmetry axis)',
       'Volver a la herramienta anterior': 'Back to the previous tool', 'Borrador mientras se mantiene': 'Eraser while held',
       'Reducir diámetro': 'Decrease size', 'Aumentar diámetro': 'Increase size', 'Voz': 'Voice',
       'Nota de voz (mantén pulsado, o toca para el panel)': 'Voice note (hold, or tap for the panel)',
@@ -222,6 +230,8 @@ window.PENIWISER_I18N = {
       [/^y (\d+) más$/, 'and $1 more'],
       [/^Nota de voz · (.*)$/, 'Voice note · $1'],
       [/^Capa (\d+)$/, 'Layer $1'],
+      [/^Eje (\d+)$/, 'Axis $1'],
+      [/^Espejo \((.+?)\)(: .*)$/, (m, tr) => `Mirror (${m[1]})${tr(m[2])}`],
       [/^Abierta · (.*)$/, (m, tr) => `Open · ${tr(m[1])}`],
       // genérico (al final): "Acción (atajo)" y "Acción (atajo) — explicación"
       [/^(.+) \(([^()]+)\)( — .+)?$/, (m, tr) => {

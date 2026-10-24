@@ -2,12 +2,13 @@ import { $, HOLD_MS, PALETTE, SIZE_MAX, SIZE_MIN, TAU, TOOL_INFO, clamp, dpr, ic
 import { flyout, toolbar } from './dom.js';
 import { prefs, savePrefs, tr } from './prefs.js';
 import { buildStroke, drawStrokes } from './strokes.js';
-import { history } from './note.js';
+import { history, note } from './note.js';
 import { redo, undo } from './history.js';
 import { lassoMode, setLasso } from './lasso.js';
 import { pickImage } from './images.js';
 import { bindHoldButton, updateVoiceButton } from './voice.js';
 import { keyHint } from './keys.js';
+import { mirrorMode, setMirrorMode } from './mirror.js';
 
 /* ============================ barra de herramientas ============================ */
 export let holdTimer = 0, press = null;
@@ -16,6 +17,7 @@ export function buildToolbar() {
     `<button class="tbtn" data-tool="${t}" title="${info.label}${keyHint('tool.' + t)} — mantén pulsado para opciones">${icon(t)}<span class="hold"></span>${t !== 'eraser' ? '<span class="dot"></span>' : ''}</button>`,
   ).join('') +
     `<button class="tbtn" data-act="lasso" title="Selección con lazo${keyHint('tool.lasso')}: rodea trazos para moverlos, escalarlos, copiarlos o borrarlos">${icon('lasso')}</button>` +
+    `<button class="tbtn" data-act="mirror" title="Espejo${keyHint('tool.mirror')}: traza una recta como eje de simetría y lo que dibujes se reflejará">${icon('mirror')}<span class="mdot"></span></button>` +
     '<div class="tsep"></div>' +
     `<button class="tbtn" data-act="image" title="Agregar imagen (lienzo o referencia)${keyHint('image.add')}">${icon('image')}</button>` +
     `<button class="tbtn" data-act="record" title="">${icon('mic')}</button>` +
@@ -44,6 +46,7 @@ export function buildToolbar() {
     btn.addEventListener('contextmenu', (e) => { e.preventDefault(); selectTool(t); openFlyout(t); });
   }
   toolbar.querySelector('[data-act="lasso"]').addEventListener('click', () => setLasso(!lassoMode));
+  toolbar.querySelector('[data-act="mirror"]').addEventListener('click', () => setMirrorMode(!mirrorMode));
   toolbar.querySelector('[data-act="image"]').addEventListener('click', pickImage);
   bindHoldButton(toolbar.querySelector('[data-act="record"]'), 'record');
   bindHoldButton(toolbar.querySelector('[data-act="dictate"]'), 'dictate');
@@ -55,12 +58,17 @@ export function buildToolbar() {
 export function updateToolbar() {
   for (const btn of toolbar.querySelectorAll('[data-tool]')) {
     const t = btn.dataset.tool;
-    btn.classList.toggle('active', t === prefs.tool && !lassoMode);
+    btn.classList.toggle('active', t === prefs.tool && !lassoMode && !mirrorMode);
     const dot = btn.querySelector('.dot');
     if (dot) { dot.style.background = prefs.tools[t].color; dot.style.opacity = Math.max(0.25, prefs.tools[t].opacity); }
   }
   const lb = toolbar.querySelector('[data-act="lasso"]');
   if (lb) lb.classList.toggle('active', lassoMode);
+  const mb = toolbar.querySelector('[data-act="mirror"]');
+  if (mb) {
+    mb.classList.toggle('active', mirrorMode);
+    mb.classList.toggle('mirror-on', !!note && note.mirrors.some((m) => m.visible)); // hay un eje reflejando
+  }
 }
 export function updateUndoButtons() {
   toolbar.querySelector('[data-act="undo"]').disabled = !history.undo.length;
@@ -69,6 +77,7 @@ export function updateUndoButtons() {
 export let prevTool = null;
 export function selectTool(t) {
   if (lassoMode) setLasso(false);
+  if (mirrorMode) setMirrorMode(false);
   if (t !== prefs.tool) prevTool = prefs.tool;
   prefs.tool = t;
   savePrefs();

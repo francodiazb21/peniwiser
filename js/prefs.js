@@ -43,6 +43,7 @@ export const DEFAULT_KEYS = {
   'tool.eraser': ['KeyE', 'Digit3'],
   'tool.swap': ['KeyX'],
   'tool.lasso': ['KeyS'],
+  'tool.mirror': ['KeyY'],
   'hold.eraser': [],
   'size.down': ['BracketLeft'],
   'size.up': ['BracketRight'],

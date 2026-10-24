@@ -597,7 +597,20 @@ button:focus:not(:focus-visible) { outline: none; }
 #lassoSel .is-lbl { color: var(--muted); font-size: 12px; margin-right: 6px; }
 #lassoSel .ls-path { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 #lassoSel .ls-path path { fill: color-mix(in srgb, var(--accent) 8%, transparent); stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 5 4; }
-#board.lasso { cursor: crosshair; }
+#board.lasso, #board.mirror { cursor: crosshair; }
+
+/* ---------- Dibujo en espejo ---------- */
+#mirrorAxes { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none; overflow: visible; }
+#mirrorAxes .ma-line { stroke: var(--accent); stroke-width: 1; stroke-dasharray: 6 6; opacity: .35; }
+#mirrorAxes .ma-seg { stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 8 5; opacity: .75; }
+#mirrorAxes .ma-end { fill: var(--accent); opacity: .75; }
+#mirrorAxes .drawing { opacity: 1; }
+.tbtn .mdot { position: absolute; right: 6px; bottom: 6px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); display: none; }
+.tbtn.mirror-on .mdot { display: block; }
+.mrow .mchip { background: transparent; border-style: dashed; color: var(--accent); }
+.mrow .mchip svg { width: 46px; height: 26px; }
+.mrow .mchip line { stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-dasharray: 3 2.5; }
+.lb-mirrors { max-height: min(18vh, 160px); overflow-y: auto; scrollbar-width: thin; }
 .lb-imgs { max-height: min(22vh, 180px); overflow-y: auto; scrollbar-width: thin; }
 .irow .lname small { margin-left: 6px; color: var(--muted); font-size: 11px; }
 .irow .ithumb { background: repeating-conic-gradient(var(--hover) 0 25%, transparent 0 50%) 0 0 / 8px 8px; }

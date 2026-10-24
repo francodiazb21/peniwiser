@@ -8,6 +8,7 @@ import { pushHistory } from './history.js';
 import { lassoDown, lassoMode, lassoMove, lassoUp } from './lasso.js';
 import { lastPointer } from './texts.js';
 import { renderLayersPanel } from './layers.js';
+import { liveReflections, mirrorDown, mirrorMode, mirrorMove, mirrorUp, reflectPt, reflectPts } from './mirror.js';
 
 /* ============================ entrada: lápiz / ratón / táctil ============================ */
 export let live = null;           // gesto en curso
@@ -42,6 +43,7 @@ board.addEventListener('pointerdown', (e) => {
   }
   if (e.button !== 0 && e.button !== 5) return;
   const eraserEnd = e.button === 5 || (e.buttons & 32);
+  if (mirrorMode && !eraserEnd) { mirrorDown(e); return; }
   if (lassoMode && !eraserEnd) { lassoDown(e); return; }
   startStroke(e, eraserEnd ? 'eraser' : prefs.tool);
 });
@@ -68,6 +70,8 @@ board.addEventListener('pointermove', (e) => {
     for (const ev of list) eraseTo(ev);
   } else if (live.kind === 'lasso') {
     for (const ev of list) lassoMove(ev);
+  } else if (live.kind === 'mirror') {
+    mirrorMove(e);
   }
 });
 
@@ -78,6 +82,7 @@ export const endPointer = (e) => {
   if (live.kind === 'draw') finishStroke(e);
   else if (live.kind === 'erase') finishErase();
   else if (live.kind === 'lasso') lassoUp();
+  else if (live.kind === 'mirror') mirrorUp();
 };
 board.addEventListener('pointerup', endPointer);
 board.addEventListener('pointercancel', endPointer);
@@ -128,7 +133,7 @@ export function startStroke(e, toolName) {
   const t = prefs.tools[toolName];
   const w = screenToWorld(e.clientX, e.clientY);
   if (toolName === 'eraser' && t.mode === 'stroke') {
-    live = { kind: 'erase', id: e.pointerId, layer, erased: [], last: w, re: t.size / 2 / view.scale };
+    live = { kind: 'erase', id: e.pointerId, layer, erased: [], last: w, re: t.size / 2 / view.scale, mirrors: liveReflections() };
     eraseTo(e);
     return;
   }
@@ -138,7 +143,7 @@ export function startStroke(e, toolName) {
     opacity: t.opacity, size: t.size / view.scale, pts: [],
   };
   shapeStop();
-  live = { kind: 'draw', id: e.pointerId, layer, stroke, sm: null, b: newBuilder(), tail: null };
+  live = { kind: 'draw', id: e.pointerId, layer, stroke, sm: null, b: newBuilder(), tail: null, mirrors: liveReflections() };
   invalidateLive();
   addPoint(e);
   advanceLive();
@@ -276,7 +281,7 @@ export function adjustShape(e) {
 
 export function finishStroke() {
   shapeStop();
-  const { stroke, layer } = live;
+  const { stroke, layer, mirrors } = live;
   const pts = stroke.pts;
   // terminar exactamente donde se levantó el lápiz (salvo si se convirtió en forma)
   if (live.lastRaw && pts.length >= 3 && !live.snapped) {
@@ -286,10 +291,15 @@ export function finishStroke() {
   live = null;
   invalidateLive();
   if (!pts.length) return;
-  buildStroke(stroke, true);
-  const index = layer.strokes.length;
-  layer.strokes.push(stroke);
-  pushHistory({ type: 'add', layer, stroke, index });
+  // dibujo en espejo: una copia reflejada por cada eje visible (se deshacen juntas)
+  const twins = mirrors.map((r) => ({ id: uid(), tool: stroke.tool, color: stroke.color, opacity: stroke.opacity, size: stroke.size, pts: reflectPts(r, pts) }));
+  const adds = [stroke, ...twins].map((st) => {
+    buildStroke(st, true);
+    const index = layer.strokes.length;
+    layer.strokes.push(st);
+    return { type: 'add', layer, stroke: st, index };
+  });
+  pushHistory(adds.length > 1 ? { type: 'multi', actions: adds } : adds[0]);
   requestLayer(layer);
   scheduleSave(true);
 }
@@ -301,7 +311,10 @@ export function eraseTo(e) {
   let hit = false;
   for (const st of live.layer.strokes) {
     if (st._erased || st.tool === 'eraser') continue;
-    if (strokeHit(st, a.x, a.y, w.x, w.y, live.re)) { st._erased = true; live.erased.push(st); hit = true; }
+    if (strokeHit(st, a.x, a.y, w.x, w.y, live.re) || live.mirrors.some((r) => {
+      const [ax, ay] = reflectPt(r, a.x, a.y), [bx, by] = reflectPt(r, w.x, w.y);
+      return strokeHit(st, ax, ay, bx, by, live.re);
+    })) { st._erased = true; live.erased.push(st); hit = true; }
   }
   live.last = w;
   if (hit) requestLayer(live.layer);
@@ -320,7 +333,7 @@ export function finishErase() {
 
 /* ---- cursor ---- */
 export function moveCursor(x, y, forceTool) {
-  if (lassoMode && !forceTool) { cursorEl.hidden = true; return; }
+  if ((lassoMode || mirrorMode) && !forceTool) { cursorEl.hidden = true; return; }
   const t = forceTool || prefs.tool;
   const size = Math.max(prefs.tools[t].size, 5);
   cursorEl.style.width = cursorEl.style.height = size + 'px';

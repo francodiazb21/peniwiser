@@ -19,6 +19,7 @@ Configuración → Bluetooth y dispositivos → Lápiz y Windows Ink.
 |---|---|
 | Lápiz / Pincel / Borrador | P · B · E (o la barra izquierda) |
 | Selección con lazo | S (o el botón bajo el borrador) |
+| Dibujo en espejo | Y (o el botón bajo el lazo): traza una recta como eje |
 | Formas | Al final de un trazo, deja el lápiz quieto medio segundo |
 | Opciones de herramienta | Mantener pulsado el botón (color, diámetro, opacidad) |
 | Mover la pizarra | Espacio + arrastrar, clic derecho/central, botón lateral del lápiz |
@@ -39,6 +40,13 @@ Borrador: modo *Trazos completos* (borra líneas enteras) o *Área* (goma normal
 Con el lazo (S) rodea trazos de las capas visibles. Arrastra el marco para moverlos y sus
 esquinas para escalarlos (proporcional). La barra tiene **Duplicar** y **Borrar**; también
 Supr, Esc, Ctrl+C / Ctrl+X / Ctrl+V (se puede pegar en otra nota) y Ctrl+D. Todo se deshace con Ctrl+Z.
+
+## Dibujo en espejo
+Con la herramienta **Espejo** (Y, o el botón bajo el lazo) traza una recta: será el **eje de simetría**.
+Cerca de horizontal, vertical o 45° se endereza sola. Mientras el eje esté activo, todo lo que dibujes
+(y lo que borres) se repite reflejado al otro lado de la recta. Los ejes aparecen en el panel de capas,
+apartado *Espejo · ejes de simetría*: el ojo los activa o desactiva, doble clic los renombra y la
+papelera los quita. Con varios ejes activos, cada uno añade su reflejo. Los ejes no salen al exportar.
 
 ## Formas
 Al terminar un trazo, deja el lápiz quieto sin levantarlo: se convierte en **línea recta,
@@ -155,7 +163,7 @@ conexión o con error. (El botón aparece cuando la app está registrada en Drop
   - base: `util.js` (utilidades, iconos), `prefs.js` (preferencias, idioma, avisos), `dom.js` (elementos de la página)
   - datos: `store.js` (IndexedDB), `note.js` (modelo de nota y guardado), `backup.js` (copias), `sync.js` (carpeta sincronizada)
   - dibujo: `strokes.js` (geometría de los trazos), `render.js` (pintado, vista, zoom), `input.js` (lápiz, ratón, táctil, formas),
-    `history.js` (deshacer), `lasso.js`, `toolbar.js`
+    `history.js` (deshacer), `lasso.js`, `mirror.js` (dibujo en espejo), `toolbar.js`
   - contenido: `texts.js` (notas de texto y flechas), `images.js`, `voice.js` (dictado, micrófono, notas de voz), `layers.js`
   - interfaz: `notes.js` (menú y lista de notas), `export.js` (PNG, SVG, PDF), `keys.js` (tema y atajos), `dialogs.js`, `settings.js`
 - `js/i18n.js` — traducciones de la interfaz (el español está en el código; aquí, el inglés)

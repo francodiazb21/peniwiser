@@ -11,6 +11,7 @@ import { CORNERS, lastPointer } from './texts.js';
 import { selectImage, selectedImage } from './images.js';
 import { renderLayersPanel } from './layers.js';
 import { typing } from './keys.js';
+import { mirrorMode, setMirrorMode } from './mirror.js';
 
 /* ============================ selección con lazo ============================ */
 /*
@@ -27,6 +28,7 @@ export let strokeClip = null; // { tag, strokes: [serializados], bbox }
 
 export function setLasso(on) {
   lassoMode = on;
+  if (on && mirrorMode) setMirrorMode(false);
   if (!on) clearSelection();
   board.classList.toggle('lasso', on);
   if (on) { closeFlyout(); cursorEl.hidden = true; }

@@ -11,7 +11,7 @@ const APP = [
   './', 'index.html', 'css/style.css', 'manifest.webmanifest',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
   'js/i18n.js', 'js/app.js', 'js/backup.js', 'js/dialogs.js', 'js/dom.js', 'js/dropbox.js', 'js/export.js', 'js/history.js',
-  'js/images.js', 'js/input.js', 'js/keys.js', 'js/lasso.js', 'js/layers.js', 'js/license.js', 'js/note.js', 'js/notes.js',
+  'js/images.js', 'js/input.js', 'js/keys.js', 'js/lasso.js', 'js/layers.js', 'js/license.js', 'js/mirror.js', 'js/note.js', 'js/notes.js',
   'js/prefs.js', 'js/render.js', 'js/settings.js', 'js/store.js', 'js/strokes.js', 'js/sync.js', 'js/texts.js',
   'js/toolbar.js', 'js/util.js', 'js/voice.js', 'js/stt-worker.js',
 ];

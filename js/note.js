@@ -6,6 +6,7 @@ import { makeThumb } from './render.js';
 import { migratePtrs } from './texts.js';
 import { menuOpen, renderNotesList } from './notes.js';
 import { folderFlush } from './sync.js';
+import { serMirror } from './mirror.js';
 
 /* ============================ modelo de nota ============================ */
 export let note = null;   // nota abierta
@@ -24,11 +25,11 @@ export function createNote() {
   return {
     id: uid(), name: tr('Nota') + ' ' + fmtName.format(now), created: now, updated: now,
     view: { x: innerWidth / 2, y: innerHeight / 2, scale: 1 },
-    layers: [layer], texts: [], images: [], activeLayerId: layer.id, persisted: false, dirty: false, thumb: null,
+    layers: [layer], texts: [], images: [], mirrors: [], activeLayerId: layer.id, persisted: false, dirty: false, thumb: null,
   };
 }
 export const activeLayer = () => note.layers.find((l) => l.id === note.activeLayerId) || note.layers[note.layers.length - 1];
-export const noteIsEmpty = (n) => n.layers.every((l) => l.strokes.length === 0) && !n.texts.length && !n.images.length;
+export const noteIsEmpty = (n) => n.layers.every((l) => l.strokes.length === 0) && !n.texts.length && !n.images.length && !n.mirrors.length;
 /*
  * Imágenes (lienzo o referencia): rectángulo en coordenadas de mundo bajo todas las capas.
  * El archivo va en el almacén de medios de IndexedDB (el mismo de los audios), por id.
@@ -63,6 +64,7 @@ export function noteData(n) {
     layers: n.layers.map((l) => ({ id: l.id, name: l.name, visible: l.visible, opacity: l.opacity, strokes: l.strokes.map(serStroke) })),
     texts: n.texts.filter((t) => !t._placing).map(serText),
     images: n.images.map(serImage),
+    mirrors: n.mirrors.map(serMirror),
   };
 }
 export function hydrateNote(meta, raw) {
@@ -89,6 +91,9 @@ export function hydrateNote(meta, raw) {
     images: (data.images || []).filter((im) => im && im.id && im.w > 0 && im.h > 0).map((im) => ({
       id: im.id, name: im.name || 'Imagen', x: im.x, y: im.y, w: im.w, h: im.h, iw: im.iw || 0, ih: im.ih || 0,
       opacity: im.opacity ?? 1, visible: im.visible !== false,
+    })),
+    mirrors: (data.mirrors || []).filter((m) => m && [m.x1, m.y1, m.x2, m.y2].every(isFinite) && (m.x1 !== m.x2 || m.y1 !== m.y2)).map((m) => ({
+      id: m.id || uid(), name: m.name || 'Eje', x1: m.x1, y1: m.y1, x2: m.x2, y2: m.y2, visible: m.visible !== false,
     })),
     activeLayerId: layers.some((l) => l.id === data.activeLayerId) ? data.activeLayerId : layers[layers.length - 1].id,
     persisted: true, dirty: false, newer: data.v > NOTE_FORMAT,
