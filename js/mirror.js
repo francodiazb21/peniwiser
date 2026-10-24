@@ -13,7 +13,7 @@ import { renderLayersPanel } from './layers.js';
 /*
  * Con la herramienta Espejo se traza una recta: es un eje de simetría. Mientras un eje está
  * visible, cada trazo (y cada borrado) se repite reflejado al otro lado de esa recta (la recta
- * entera, no solo el tramo dibujado). Con varios ejes visibles, cada uno añade su reflejo.
+ * entera, no solo el tramo dibujado). Con varios ejes visibles se combinan (ver symmetryGroup).
  * Los ejes son de la nota (note.mirrors) y se encienden y apagan en el panel de capas.
  */
 export const mirrorEl = $('#mirrorAxes');
@@ -33,16 +33,44 @@ export const serMirror = (m) => ({ id: m.id, name: m.name, x1: m.x1, y1: m.y1, x
 export const visibleMirrors = () => note.mirrors.filter((m) => m.visible);
 
 /*
- * Reflexión respecto a la recta que pasa por (x, y) con dirección (dx, dy):
- *   p' = R (p − o) + o,  R = [[a, b], [b, −a]],  a = (dx² − dy²) / L²,  b = 2·dx·dy / L²
+ * Las transformaciones son afines, como setTransform: p' = (a·x + c·y + e, b·x + d·y + f).
+ * Reflexión respecto a la recta que pasa por o = (x1, y1) con dirección (dx, dy):
+ *   p' = R (p − o) + o,  R = [[A, B], [B, −A]],  A = (dx² − dy²) / L²,  B = 2·dx·dy / L²
  */
 export function reflection(m) {
   const dx = m.x2 - m.x1, dy = m.y2 - m.y1, L2 = dx * dx + dy * dy;
-  return { a: (dx * dx - dy * dy) / L2, b: (2 * dx * dy) / L2, x: m.x1, y: m.y1 };
+  const A = (dx * dx - dy * dy) / L2, B = (2 * dx * dy) / L2;
+  return { a: A, b: B, c: B, d: -A, e: m.x1 - (A * m.x1 + B * m.y1), f: m.y1 - (B * m.x1 - A * m.y1) };
 }
-export function reflectPt(r, x, y) {
-  const u = x - r.x, v = y - r.y;
-  return [r.x + r.a * u + r.b * v, r.y + r.b * u - r.a * v];
+export function reflectPt(r, x, y) { return [r.a * x + r.c * y + r.e, r.b * x + r.d * y + r.f]; }
+/** p ↦ m(n(p)) */
+export const compose = (m, n) => ({
+  a: m.a * n.a + m.c * n.b, b: m.b * n.a + m.d * n.b, c: m.a * n.c + m.c * n.d, d: m.b * n.c + m.d * n.d,
+  e: m.a * n.e + m.c * n.f + m.e, f: m.b * n.e + m.d * n.f + m.f,
+});
+const sameXf = (m, n) => {
+  // holgura para los redondeos acumulados al componer (y ejes casi exactos)
+  const tol = 1e-6 * Math.max(1, Math.abs(m.e), Math.abs(m.f), Math.abs(n.e), Math.abs(n.f));
+  return Math.abs(m.a - n.a) < 1e-6 && Math.abs(m.b - n.b) < 1e-6 && Math.abs(m.c - n.c) < 1e-6 && Math.abs(m.d - n.d) < 1e-6
+    && Math.abs(m.e - n.e) < tol && Math.abs(m.f - n.f) < tol;
+};
+/*
+ * Con varios ejes, los reflejos también se reflejan entre sí (como un caleidoscopio): dos ejes
+ * perpendiculares dan 4 copias; a 60°, 6. Si los ángulos no cierran (o los ejes son paralelos)
+ * el grupo sería infinito: se corta en MAX_COPIES, empezando por las copias más directas.
+ */
+export const MAX_COPIES = 24;
+export function symmetryGroup(refl) {
+  const I = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
+  const all = [I];
+  for (let i = 0; i < all.length && all.length < MAX_COPIES; i++) {
+    for (const r of refl) {
+      const x = compose(r, all[i]);
+      if (!all.some((y) => sameXf(x, y))) all.push(x);
+      if (all.length >= MAX_COPIES) break;
+    }
+  }
+  return all.slice(1); // sin la identidad: el trazo original ya se dibuja
 }
 /** Refleja los puntos de un trazo [x, y, p, …] (la presión no cambia). */
 export function reflectPts(r, pts) {
@@ -54,7 +82,7 @@ export function reflectPts(r, pts) {
   return out;
 }
 /** Reflejos que se aplican al trazo que empieza ahora. */
-export const liveReflections = () => (note.mirrors.length ? visibleMirrors().map(reflection) : []);
+export const liveReflections = () => (note.mirrors.length ? symmetryGroup(visibleMirrors().map(reflection)) : []);
 
 /* ---- trazar un eje ---- */
 export function mirrorDown(e) {
@@ -65,9 +93,17 @@ export function mirrorDown(e) {
 export function mirrorMove(e) {
   let x = e.clientX, y = e.clientY;
   const dx = x - live.sx, dy = y - live.sy, len = Math.hypot(dx, dy);
-  // enderezar a horizontal, vertical o 45° si se acerca
-  const ang = Math.atan2(dy, dx), step = Math.PI / 4, near = Math.round(ang / step) * step;
-  if (Math.abs(ang - near) < (SNAP_DEG * Math.PI) / 180) { x = live.sx + Math.cos(near) * len; y = live.sy + Math.sin(near) * len; }
+  // enderezar a horizontal, vertical o 45°; y respecto a los otros ejes, a múltiplos de 15°
+  // (a mano nunca sale un ángulo exacto, y sin él los reflejos combinados no se cierran)
+  const ang = Math.atan2(dy, dx);
+  let best = null, bestErr = (SNAP_DEG * Math.PI) / 180;
+  const tryStep = (base, step) => {
+    const near = base + Math.round((ang - base) / step) * step;
+    if (Math.abs(ang - near) < bestErr) { best = near; bestErr = Math.abs(ang - near); }
+  };
+  tryStep(0, Math.PI / 4);
+  for (const m of visibleMirrors()) tryStep(Math.atan2(m.y2 - m.y1, m.x2 - m.x1), Math.PI / 12);
+  if (best !== null) { x = live.sx + Math.cos(best) * len; y = live.sy + Math.sin(best) * len; }
   const w = screenToWorld(x, y);
   live.m.x2 = w.x; live.m.y2 = w.y;
   live.len = len;

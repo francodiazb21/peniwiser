@@ -41,5 +41,19 @@ module.exports = {
     t.check('los ejes se guardan con la nota', saved === await t.ev(`return JSON.stringify(T.note.mirrors.map((m) => [m.name, m.x1, m.y2, m.visible]));`), saved);
     const del = await t.ev(`document.querySelector('#layers .layers-tab').click(); document.querySelector('.lb-mirrors .mdel').click(); const a = T.note.mirrors.length; T.undo(); return [a, T.note.mirrors.length];`);
     t.check('eliminar el eje y deshacerlo', del[0] === 0 && del[1] === 1, del);
+
+    // dos ejes perpendiculares: los cuatro cuadrantes (también el reflejo del reflejo)
+    await t.ev(`T.note.mirrors[0].visible = true; ${strokes}.length = 0; document.querySelector('[data-act="mirror"]').click();`);
+    await t.pen(t.line(300, 400, 980, 400));
+    await t.pen(t.line(420, 300, 520, 360));
+    const q = await t.ev(`return ${strokes}.map((s) => [Math.round(s.pts[0]), Math.round(s.pts[1])]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);`);
+    t.check('dos ejes perpendiculares copian en las 4 direcciones', JSON.stringify(q) === JSON.stringify([[-220, -100], [-220, 100], [220, -100], [220, 100]]), q);
+    // a 60°: 6 copias
+    await t.ev(`T.note.mirrors.splice(1); ${strokes}.length = 0; document.querySelector('[data-act="mirror"]').click();`);
+    await t.pen(t.line(640 - 340, 400 + 210, 640 + 340, 400 - 210));
+    await t.pen(t.line(420, 300, 520, 360));
+    const six = await t.ev(`return { n: ${strokes}.length, ejes: T.note.mirrors.map((m) => Math.atan2(m.y2 - m.y1, m.x2 - m.x1) * 180 / Math.PI) };`);
+    t.check('dos ejes a 60° dan 6 copias', six.n === 6, six);
+    await t.shot('espejo-4.png');
   },
 };

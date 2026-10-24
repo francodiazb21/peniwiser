@@ -248,10 +248,10 @@ export function fillLive(canvas, path) {
   ctx.setTransform(k, 0, 0, k, (st.ox * s + view.x) * d, (st.oy * s + view.y) * d);
   ctx.fillStyle = st.tool === 'eraser' ? '#000' : st.color;
   ctx.fill(path);
-  // dibujo en espejo: el mismo contorno con la reflexión de cada eje (sin construir otro trazo)
+  // dibujo en espejo: el mismo contorno con cada transformación de la simetría (sin construir otro trazo)
   for (const r of live.mirrors) {
     const [cx, cy] = reflectPt(r, st.ox, st.oy);
-    ctx.setTransform(k * r.a, k * r.b, k * r.b, -k * r.a, (cx * s + view.x) * d, (cy * s + view.y) * d);
+    ctx.setTransform(k * r.a, k * r.b, k * r.c, k * r.d, (cx * s + view.x) * d, (cy * s + view.y) * d);
     ctx.fill(path);
   }
   ctx.setTransform(1, 0, 0, 1, 0, 0);
