@@ -156,6 +156,11 @@ export function builderAdvance(b) {
   return { fresh, tail };
 }
 
+/** Transformación de una selección del lazo: escala k y giro r alrededor de (cx, cy), y desplazamiento. */
+export function xfPt(X, x, y) {
+  const u = x - X.cx, v = y - X.cy, c = Math.cos(X.r || 0) * X.k, s = Math.sin(X.r || 0) * X.k;
+  return [X.cx + c * u - s * v + X.dx, X.cy + s * u + c * v + X.dy];
+}
 /** r (opcional): solo los trazos que tocan ese rectángulo de pantalla [x0, y0, x1, y1]. */
 export function drawStrokes(ctx, strokes, v, W, H, d, r) {
   const s = v.scale;
@@ -164,19 +169,20 @@ export function drawStrokes(ctx, strokes, v, W, H, d, r) {
   const k = s * d;
   for (const st of strokes) {
     if (st._erased || !st.path) continue;
-    const X = st._xf; // selección que se está moviendo o escalando
-    let b = st.bbox, ox = st.ox, oy = st.oy, kk = k;
+    const X = st._xf; // selección que se está moviendo, escalando o girando
+    let b = st.bbox, ox = st.ox, oy = st.oy, kc = k, ks = 0;
     if (X) {
-      const fx = (u) => X.cx + (u - X.cx) * X.k + X.dx, fy = (u) => X.cy + (u - X.cy) * X.k + X.dy;
-      b = [fx(b[0]), fy(b[1]), fx(b[2]), fy(b[3])];
-      ox = fx(ox); oy = fy(oy); kk = k * X.k;
+      const q = [xfPt(X, b[0], b[1]), xfPt(X, b[2], b[1]), xfPt(X, b[2], b[3]), xfPt(X, b[0], b[3])];
+      b = [Math.min(...q.map((p) => p[0])), Math.min(...q.map((p) => p[1])), Math.max(...q.map((p) => p[0])), Math.max(...q.map((p) => p[1]))];
+      [ox, oy] = xfPt(X, ox, oy);
+      kc = k * X.k * Math.cos(X.r || 0); ks = k * X.k * Math.sin(X.r || 0);
     }
     if (b[2] < x0 || b[0] > x1 || b[3] < y0 || b[1] > y1) continue;
     if ((b[2] - b[0]) * s < 0.15 && (b[3] - b[1]) * s < 0.15) continue; // invisible a este zoom
     ctx.globalCompositeOperation = st.tool === 'eraser' ? 'destination-out' : 'source-over';
     ctx.globalAlpha = st.opacity;
     ctx.fillStyle = st.tool === 'eraser' ? '#000' : st.color;
-    ctx.setTransform(kk, 0, 0, kk, (ox * s + v.x) * d, (oy * s + v.y) * d);
+    ctx.setTransform(kc, ks, -ks, kc, (ox * s + v.x) * d, (oy * s + v.y) * d);
     ctx.fill(st.path);
   }
   ctx.setTransform(1, 0, 0, 1, 0, 0);

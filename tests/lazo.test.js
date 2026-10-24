@@ -34,5 +34,20 @@ module.exports = {
     t.check('los cambios se guardan', a === await t.ev(`return ${fp};`));
     const off = await t.ev(`T.setLasso(true); document.querySelector('[data-tool="pen"]').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); return document.querySelector('[data-act="lasso"]').classList.contains('active');`);
     t.check('elegir el lápiz quita el lazo', off === false);
+
+    // girar con el asa: una línea horizontal queda vertical (90° exactos por el ajuste a 15°)
+    await t.ev(`T.note.layers[0].strokes.length = 0; T.requestRender();`);
+    await t.pen(t.line(500, 420, 700, 420));
+    await t.ev(`T.setLasso(true);`);
+    await t.pen(t.circle(600, 420, 140));
+    const h = await t.ev(`const r = document.querySelector('#lassoSel .ls-rot').getBoundingClientRect(), b = document.querySelector('#lassoSel .is-box').getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2, cx: b.x + b.width / 2, cy: b.y + b.height / 2 };`);
+    const R = h.cy - h.y, arc = Array.from({ length: 13 }, (_, i) => { const a = -Math.PI / 2 + (i / 12) * (Math.PI / 2 + 0.02); return [h.cx + Math.cos(a) * R, h.cy + Math.sin(a) * R]; });
+    await t.pen(arc);
+    const rot = await t.ev(`const s = T.note.layers[0].strokes; const b = s[0].bbox; return { n: s.length, w: b[2] - b[0], h: b[3] - b[1], sel: T.sel && T.sel.items.length };`);
+    t.check('girar la selección con el asa', rot.n === 1 && rot.w < 10 && Math.abs(rot.h - 203) < 4 && rot.sel === 1, rot);
+    await t.shot('lazo-giro.png');
+    const ur = await t.ev(`T.undo(); const b = T.note.layers[0].strokes[0].bbox; return b[2] - b[0];`);
+    t.check('deshacer el giro', Math.abs(ur - 203) < 4, ur);
   },
 };

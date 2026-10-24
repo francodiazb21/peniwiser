@@ -38,8 +38,9 @@ Todos los atajos se pueden cambiar en **Configuración → Atajos y botones**.
 Borrador: modo *Trazos completos* (borra líneas enteras) o *Área* (goma normal).
 
 ## Selección con lazo
-Con el lazo (S) rodea trazos de las capas visibles. Arrastra el marco para moverlos y sus
-esquinas para escalarlos (proporcional). La barra tiene **Duplicar** y **Borrar**; también
+Con el lazo (S) rodea trazos de las capas visibles. Arrastra el marco para moverlos, sus
+esquinas para escalarlos (proporcional) y el asa redonda de arriba para **girarlos** (se queda en
+múltiplos de 15° al acercarse). La barra tiene **Duplicar** y **Borrar**; también
 Supr, Esc, Ctrl+C / Ctrl+X / Ctrl+V (se puede pegar en otra nota) y Ctrl+D. Todo se deshace con Ctrl+Z.
 
 ## Dibujo en espejo

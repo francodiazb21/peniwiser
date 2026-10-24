@@ -1,7 +1,7 @@
 import { $, clamp, icon, uid } from './util.js';
 import { board, cursorEl } from './dom.js';
 import { toast } from './prefs.js';
-import { buildStroke } from './strokes.js';
+import { buildStroke, xfPt } from './strokes.js';
 import { activeLayer, note, scheduleSave, serStroke, view } from './note.js';
 import { requestLayer, screenToWorld, syncLayerCanvases } from './render.js';
 import { applyAction, pushHistory } from './history.js';
@@ -15,8 +15,8 @@ import { mirrorMode, setMirrorMode } from './mirror.js';
 
 /* ============================ selección con lazo ============================ */
 /*
- * Con el lazo se rodean trazos de las capas visibles. La selección se mueve arrastrando el marco
- * y se escala (proporcional) desde las esquinas. Mientras se arrastra, los trazos se pintan con una
+ * Con el lazo se rodean trazos de las capas visibles. La selección se mueve arrastrando el marco,
+ * se escala (proporcional) desde las esquinas y gira con el asa de arriba. Mientras se arrastra, los trazos se pintan con una
  * transformación (st._xf) sin reconstruirlos; al soltar se sustituyen por copias transformadas
  * con ids nuevos (un trazo no cambia nunca después de creado: el guardado por bloques lo exige).
  */
@@ -49,7 +49,7 @@ export function setSelection(items) {
   if (selectedImage) selectImage(null);
   sel = { items, bbox: selBBox(items) };
   lassoSelEl.innerHTML = `
-    <div class="is-box">${CORNERS.map((c) => `<i class="tn-rz" data-c="${c}" title="Arrastra para cambiar el tamaño"></i>`).join('')}</div>
+    <div class="is-box">${CORNERS.map((c) => `<i class="tn-rz" data-c="${c}" title="Arrastra para cambiar el tamaño"></i>`).join('')}<i class="ls-rot" title="Arrastra para girar"></i><span class="ls-deg"></span></div>
     <div class="is-bar panel">
       <span class="is-lbl">${items.length === 1 ? '1 trazo' : items.length + ' trazos'}</span>
       <button class="ibtn" data-a="dup" title="Duplicar (Ctrl+D)">${icon('copy')}</button>
@@ -83,11 +83,17 @@ export function positionSel() {
   const sx0 = clamp(x0 * s + view.x, -L, innerWidth + L), sy0 = clamp(y0 * s + view.y, -L, innerHeight + L);
   const sx1 = clamp(x1 * s + view.x, -L, innerWidth + L), sy1 = clamp(y1 * s + view.y, -L, innerHeight + L);
   Object.assign(box.style, { left: sx0 - 6 + 'px', top: sy0 - 6 + 'px', width: Math.max(0, sx1 - sx0) + 12 + 'px', height: Math.max(0, sy1 - sy0) + 12 + 'px' });
+  // al girar, el marco gira con la selección (alrededor de su centro) y muestra los grados
+  const r = selDrag && selDrag.rot ? selDrag.xf.r : 0;
+  box.style.transform = r ? `rotate(${r}rad)` : '';
+  const deg = Math.round(((r * 180) / Math.PI + 540) % 360 - 180);
+  box.querySelector('.ls-deg').textContent = r ? deg + '°' : '';
   const bar = lassoSelEl.querySelector('.is-bar');
   bar.hidden = !!selDrag;
   const bw = bar.offsetWidth, bh = bar.offsetHeight;
   bar.style.left = clamp(sx0, 70, innerWidth - bw - 70) + 'px';
-  bar.style.top = (sy0 - bh - 18 > 60 ? sy0 - bh - 18 : clamp(sy1 + 18, 60, innerHeight - bh - 70)) + 'px';
+  // por encima deja sitio para el asa de giro
+  bar.style.top = (sy0 - bh - 52 > 60 ? sy0 - bh - 52 : clamp(sy1 + 18, 60, innerHeight - bh - 70)) + 'px';
 }
 
 /* ---- dibujar el lazo ---- */
@@ -150,8 +156,14 @@ lassoSelEl.addEventListener('pointerdown', (e) => {
   const h = e.target.closest('.tn-rz');
   const p = screenToWorld(e.clientX, e.clientY);
   const [x0, y0, x1, y1] = sel.bbox;
-  selDrag = { id: e.pointerId, px: p.x, py: p.y, xf: { cx: 0, cy: 0, k: 1, dx: 0, dy: 0 } };
-  if (h) {
+  selDrag = { id: e.pointerId, px: p.x, py: p.y, xf: { cx: 0, cy: 0, k: 1, dx: 0, dy: 0, r: 0 } };
+  if (e.target.closest('.ls-rot')) {
+    // girar alrededor del centro de la selección
+    const X = selDrag.xf;
+    X.cx = (x0 + x1) / 2; X.cy = (y0 + y1) / 2;
+    selDrag.rot = { a0: Math.atan2(p.y - X.cy, p.x - X.cx) };
+    lassoSelEl.classList.add('rotating');
+  } else if (h) {
     // escalar desde la esquina contraria
     const c = h.dataset.c;
     selDrag.ax = c[1] === 'l' ? x1 : x0; selDrag.ay = c[0] === 't' ? y1 : y0;
@@ -164,7 +176,12 @@ lassoSelEl.addEventListener('pointerdown', (e) => {
 lassoSelEl.addEventListener('pointermove', (e) => {
   if (!selDrag || e.pointerId !== selDrag.id) return;
   const p = screenToWorld(e.clientX, e.clientY), X = selDrag.xf;
-  if (selDrag.d0) X.k = clamp(Math.hypot(p.x - selDrag.ax, p.y - selDrag.ay) / selDrag.d0, 0.02, 50);
+  if (selDrag.rot) {
+    let r = Math.atan2(p.y - X.cy, p.x - X.cx) - selDrag.rot.a0;
+    const step = Math.PI / 12, near = Math.round(r / step) * step; // se queda en múltiplos de 15° si se acerca
+    if (Math.abs(r - near) < (2.5 * Math.PI) / 180) r = near;
+    X.r = r;
+  } else if (selDrag.d0) X.k = clamp(Math.hypot(p.x - selDrag.ax, p.y - selDrag.ay) / selDrag.d0, 0.02, 50);
   else { X.dx = p.x - selDrag.px; X.dy = p.y - selDrag.py; }
   for (const l of new Set(sel.items.map((it) => it.layer))) requestLayer(l);
   positionSel();
@@ -173,10 +190,10 @@ export const endSelDrag = (e) => {
   if (!selDrag || e.pointerId !== selDrag.id) return;
   const X = selDrag.xf;
   selDrag = null;
-  lassoSelEl.classList.remove('resizing');
+  lassoSelEl.classList.remove('resizing', 'rotating');
   for (const it of sel.items) delete it.stroke._xf;
   const s = view.scale;
-  if (Math.abs(X.k - 1) < 1e-3 && Math.hypot(X.dx, X.dy) * s < 1) { positionSel(); return; }
+  if (Math.abs(X.k - 1) < 1e-3 && Math.hypot(X.dx, X.dy) * s < 1 && Math.abs(X.r) < 1e-4) { positionSel(); return; }
   transformSelection(X);
 };
 lassoSelEl.addEventListener('pointerup', endSelDrag);
@@ -184,7 +201,7 @@ lassoSelEl.addEventListener('pointercancel', endSelDrag);
 
 export function transformedStroke(st, X) {
   const pts = st.pts.slice();
-  for (let i = 0; i < pts.length; i += 3) { pts[i] = X.cx + (pts[i] - X.cx) * X.k + X.dx; pts[i + 1] = X.cy + (pts[i + 1] - X.cy) * X.k + X.dy; }
+  for (let i = 0; i < pts.length; i += 3) [pts[i], pts[i + 1]] = xfPt(X, pts[i], pts[i + 1]);
   const n = { id: uid(), tool: st.tool, color: st.color, opacity: st.opacity, size: st.size * X.k, pts };
   buildStroke(n, true);
   return n;
