@@ -16,6 +16,7 @@ import { backupEl, checkBackupReminder, exportBackup, fmtBytes, protectStorage }
 import { folderEl, renderFolderRow } from './sync.js';
 import { ACTIONS, ACTION_BY_ID, MOD_CODES, applyTheme, comboLabel, comboOf, keyIndex, rebuildKeyIndex, refreshKeyHints, releaseHolds } from './keys.js';
 import { dialogEl, refreshSttCached } from './dialogs.js';
+import { buildIntegTab } from './integrations.js';
 
 /* ============================ configuración ============================ */
 export const settingsEl = $('#settings');
@@ -33,7 +34,7 @@ export function openSettings(tab) {
     <div class="st-panel panel" role="dialog" aria-label="Configuración">
       <div class="st-head"><span>Configuración</span><button class="ibtn" data-a="close" title="Cerrar (Esc)">${icon('x')}</button></div>
       <div class="seg st-tabs">
-        <button data-tab="mic">Micrófono y voz</button><button data-tab="keys">Atajos y botones</button><button data-tab="pen">Lápiz y notas</button><button data-tab="data">Datos y copias</button>
+        <button data-tab="mic">Micrófono y voz</button><button data-tab="keys">Atajos y botones</button><button data-tab="pen">Lápiz y notas</button><button data-tab="data">Datos y copias</button><button data-tab="integ">Integraciones</button>
       </div>
       <div class="st-body"></div>
     </div>`;
@@ -61,6 +62,7 @@ export function showSettingsTab(tab) {
   if (tab === 'mic') buildMicTab(body);
   else if (tab === 'keys') renderKeysTab();
   else if (tab === 'data') buildDataTab(body);
+  else if (tab === 'integ') buildIntegTab(body);
   else buildPenTab(body);
 }
 export const switchHtml = (k, on) => `<button class="switch ${on ? 'on' : ''}" data-switch="${k}" role="switch" aria-checked="${on}"><i></i></button>`;

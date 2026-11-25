@@ -128,6 +128,16 @@ que en Edge 155 devolvía frases vacías.
 Las notas de texto y de voz escalan con el zoom y salen en la sección **Notas de texto y voz**
 del panel de capas (clic para ir a una, ojo para ocultarla).
 
+## Integraciones (Cerebro y otras apps)
+Otras apps pueden abrir una nota de Peniwiser, o crearla si no existe, con el enlace de Windows
+`peniwiser:abrir?nota=<id>&titulo=<nombre>&de=<app>&ref=<id en la app>…`. Para registrarlo, ejecuta una vez
+**integraciones\instalar.cmd**. Si Peniwiser está abierto, la nota se abre en esa ventana (el servidor se la
+entrega por `/__peniwiser/eventos`); si no, arranca el servidor y abre una ventana nueva.
+
+Con **Cerebro** (planificador en árbol de tarjetas), la pestaña 🔌 de una tarjeta crea o abre su nota aquí. La nota
+recuerda la tarjeta: junto al título aparece un botón 🧠 que vuelve a ella (en Cerebro hay que ejecutar una vez
+`Diseno\planificador\abrir-imagen\instalar.cmd`). En **Configuración → Integraciones** se ven los vínculos de la nota
+(abrir, quitar), se copia el enlace de la nota (para «Vincular existente» en Cerebro) y se elige de qué apps aceptar peticiones.
 ## Configuración
 - **Micrófono y voz**: qué micrófono usar (con prueba de nivel), reducción de ruido e idioma.
   La transcripción escucha el micrófono elegido en Edge 135 o posterior.
@@ -172,9 +182,11 @@ conexión o con error. (El botón aparece cuando la app está registrada en Drop
   - dibujo: `strokes.js` (geometría de los trazos), `render.js` (pintado, vista, zoom), `input.js` (lápiz, ratón, táctil, formas),
     `history.js` (deshacer), `lasso.js`, `hand.js` (mano: mover trazos), `mirror.js` (dibujo en espejo), `toolbar.js`
   - contenido: `texts.js` (notas de texto y flechas), `images.js`, `voice.js` (dictado, micrófono, notas de voz), `layers.js`
+  - integraciones: `integrations.js` (peticiones de otras apps, vínculos de la nota, pestaña de Configuración)
   - interfaz: `notes.js` (menú y lista de notas), `export.js` (PNG, SVG, PDF), `keys.js` (tema y atajos), `dialogs.js`, `settings.js`
 - `js/i18n.js` — traducciones de la interfaz (el español está en el código; aquí, el inglés)
 - `js/stt-worker.js`, `js/vendor/` — transcripción local (transformers.js 3.8.1 + ONNX Runtime)
+- `integraciones/` — `instalar.cmd` registra el enlace `peniwiser:`; `peniwiser-enlace.ps1` lo atiende
 - `serve.js` — servidor estático local. Envía COOP/COEP para que la transcripción use varios
   núcleos; si al abrir Peniwiser hay una versión anterior del servidor en marcha, la sustituye.
 - `icons/` — iconos (`tools/make-ico.js` regenera `icon.ico`)

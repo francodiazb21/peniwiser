@@ -25,7 +25,7 @@ export function createNote() {
   return {
     id: uid(), name: tr('Nota') + ' ' + fmtName.format(now), created: now, updated: now,
     view: { x: innerWidth / 2, y: innerHeight / 2, scale: 1 },
-    layers: [layer], texts: [], images: [], mirrors: [], activeLayerId: layer.id, persisted: false, dirty: false, thumb: null,
+    layers: [layer], texts: [], images: [], mirrors: [], links: [], activeLayerId: layer.id, persisted: false, dirty: false, thumb: null,
   };
 }
 export const activeLayer = () => note.layers.find((l) => l.id === note.activeLayerId) || note.layers[note.layers.length - 1];
@@ -81,6 +81,7 @@ export function hydrateNote(meta, raw) {
   const v = data.view && isFinite(data.view.scale) && data.view.scale > 0 ? data.view : { x: innerWidth / 2, y: innerHeight / 2, scale: 1 };
   return {
     id: meta.id, name: meta.name, created: meta.created, updated: meta.updated, thumb: meta.thumb || null,
+    links: Array.isArray(meta.links) ? meta.links.filter((l) => l && l.app && l.ref) : [],
     view: { x: v.x, y: v.y, scale: v.scale }, layers,
     texts: (data.texts || []).filter((t) => t && t.fs > 0 && (t.kind === 'audio' ? t.id : typeof t.text === 'string')).map((t) => ({
       id: t.id || uid(), text: t.text || '', x: t.x, y: t.y, fs: t.fs, mw: t.mw || t.fs * 16, w: t.w || 0, h: t.h || 0, visible: t.visible !== false,
@@ -113,12 +114,13 @@ export function saveNow(thumb = true) {
   clearTimeout(saveTimer);
   const n = note;
   if (!n || (!n.dirty && !n.viewDirty && !(thumb && n.thumbStale))) return saving;
-  if (!n.persisted && noteIsEmpty(n)) return saving; // no guardar notas vacías nunca usadas
+  if (!n.persisted && noteIsEmpty(n) && !(n.links && n.links.length)) return saving; // no guardar notas vacías nunca usadas (salvo las vinculadas desde otra app)
   if (n.newer) return saving; // de una versión más nueva: guardarla perdería lo que esta no entiende
   if (n.dirty) n.thumbStale = true;
   if (!n.thumb || (thumb && n.thumbStale)) { n.thumb = makeThumb(n); n.thumbStale = false; }
   n.dirty = false; n.viewDirty = false;
-  const meta = { id: n.id, name: n.name, created: n.created, updated: n.updated, thumb: n.thumb };
+  // links: vínculos con otras apps (integrations.js); van en meta para que la carpeta y las copias los conserven
+  const meta = { id: n.id, name: n.name, created: n.created, updated: n.updated, thumb: n.thumb, ...(n.links && n.links.length ? { links: n.links } : {}) };
   const data = noteData(n);
   saving = saving.then(() => Store.put(meta, data)).then(() => {
     n.persisted = true;

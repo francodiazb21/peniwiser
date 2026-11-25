@@ -29,6 +29,7 @@ import { folderFail, folderFlush, folderInit, folderScan, folderState, folderSta
 import { applyTheme, rebuildKeyIndex } from './keys.js';
 import { refreshSttCached, showWelcome } from './dialogs.js';
 import { openSettings } from './settings.js';
+import { handleRequest, initIntegrations } from './integrations.js';
 
 /* ============================ arranque ============================ */
 export function onResize() {
@@ -53,6 +54,7 @@ export async function init() {
   const byRecent = metaCache.slice().sort((a, b) => b.updated - a.updated);
   const target = metaCache.find((m) => m.id === prefs.lastNoteId) || byRecent[0];
   if (!(target && await openNote(target.id))) setNote(createNote());
+  initIntegrations(); // peticiones de otras apps (Cerebro…): #abrir?… y /__peniwiser/eventos
   // la pantalla de alta densidad puede cambiar al mover la ventana entre monitores
   let lastDpr = dpr();
   setInterval(() => { if (dpr() !== lastDpr) { lastDpr = dpr(); onResize(); } }, 1000);
@@ -69,6 +71,6 @@ export async function init() {
   }
   folderInit().catch(folderFail).finally(checkBackupReminder);
   setInterval(checkBackupReminder, 3600000);
-  if (window.peniwiserTest) window.peniwiserTest({ get note() { return note; }, get view() { return view; }, prefs, undo, redo, addLayer, saveNow, exportPNG, exportSVG, exportPDF, recognizeShape, composeNote, contentBounds, fitView, toggleRecording, toggleAudio, openSettings, Store, exportBackup, importBackup, useFolder, folderScan: () => folderScan(true), folderFlush, get folderState() { return folderState; }, get folderStatus() { return folderStatus; }, openNote, makeThumb, createTextNote, dropPlacing, insertImageFile, selectImage, get selectedImage() { return selectedImage; }, setLasso, get sel() { return sel; }, deleteSelection, duplicateSelection, copySelection, pasteStrokes, toggleMenu, openSearchHit, tr, UI_LANG, showWelcome, startDictation, get stt() { return stt; }, buildStroke, requestRender, zoomAt, renderStats, get rendered() { return rendered; } });
+  if (window.peniwiserTest) window.peniwiserTest({ get note() { return note; }, get view() { return view; }, prefs, undo, redo, addLayer, saveNow, exportPNG, exportSVG, exportPDF, recognizeShape, composeNote, contentBounds, fitView, toggleRecording, toggleAudio, openSettings, Store, exportBackup, importBackup, useFolder, folderScan: () => folderScan(true), folderFlush, get folderState() { return folderState; }, get folderStatus() { return folderStatus; }, openNote, makeThumb, createTextNote, dropPlacing, insertImageFile, selectImage, get selectedImage() { return selectedImage; }, setLasso, get sel() { return sel; }, deleteSelection, duplicateSelection, copySelection, pasteStrokes, toggleMenu, openSearchHit, tr, UI_LANG, showWelcome, startDictation, get stt() { return stt; }, buildStroke, requestRender, zoomAt, renderStats, get rendered() { return rendered; }, handleRequest });
 }
 init();

@@ -22,19 +22,45 @@ const TYPES = {
   '.ico': 'image/x-icon',
 };
 
+// Integraciones: las ventanas abiertas de Peniwiser escuchan /__peniwiser/eventos; el manejador del enlace peniwiser:
+// (integraciones/peniwiser-enlace.ps1) envía la petición a /__peniwiser/abrir y, si nadie la recibe, abre una ventana nueva.
+const listeners = new Set();
+setInterval(() => { for (const l of listeners) l.write(': ping\n\n'); }, 25000).unref();
+
 const server = http.createServer((req, res) => {
   let p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
   if (p === '/__peniwiser') { res.writeHead(200, { 'Content-Type': 'text/plain' }); res.end(VERSION); return; }
+  if (p === '/__peniwiser/eventos') {
+    res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' });
+    res.write(': hola\n\n');
+    listeners.add(res);
+    req.on('close', () => listeners.delete(res));
+    return;
+  }
+  // la cabecera propia impide que otra web lo envíe desde el navegador (exigiría CORS)
+  if (p === '/__peniwiser/abrir' && req.method === 'POST' && req.headers['x-peniwiser'] === '1') {
+    let body = '';
+    req.setEncoding('utf8');
+    req.on('data', (c) => { body += c; if (body.length > 8192) req.destroy(); });
+    req.on('end', () => {
+      const msg = body.replace(/[\r\n]/g, '');
+      for (const l of listeners) l.write(`data: ${msg}\n\n`);
+      res.writeHead(200, { 'Content-Type': 'text/plain' });
+      res.end(String(listeners.size)); // cuántas ventanas la recibieron
+    });
+    return;
+  }
   // la cabecera propia impide que otra web la envíe desde el navegador (exigiría CORS)
   if (p === '/__peniwiser/quit' && req.method === 'POST' && req.headers['x-peniwiser'] === '1') {
     res.end('ok');
+    for (const l of listeners) l.end(); // las ventanas se reconectan solas a la instancia nueva
     server.close();
     setTimeout(() => process.exit(0), 100);
     return;
   }
   if (p === '/') p = '/index.html';
   const file = path.normalize(path.join(ROOT, p));
-  if (!file.startsWith(ROOT + path.sep) || p.includes('/tools/')) { res.writeHead(403); res.end(); return; }
+  if (!file.startsWith(ROOT + path.sep) || p.includes('/tools/') || p.includes('/integraciones/')) { res.writeHead(403); res.end(); return; }
   fs.readFile(file, (err, buf) => {
     if (err) { res.writeHead(404); res.end('No encontrado'); return; }
     res.writeHead(200, {

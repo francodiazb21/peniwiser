@@ -16,6 +16,7 @@ import { exportBackup, importBackup } from './backup.js';
 import { comboLabel, setTheme } from './keys.js';
 import { showWelcome } from './dialogs.js';
 import { openSettings } from './settings.js';
+import { renderLinkChips } from './integrations.js';
 
 /* ============================ menú y lista de notas ============================ */
 export let menuOpen = false;
@@ -211,6 +212,7 @@ export function setNote(n) {
   renderLayersPanel();
   updateUndoButtons();
   updateTitle();
+  renderLinkChips();
   prefs.lastNoteId = n.id; savePrefs();
   requestRender();
   if (menuOpen) renderNotesList();

@@ -1,0 +1,11 @@
+/* Integraciones (js/integrations.js): vínculos de la nota junto al título y pestaña de Configuración */
+#linkChips { display: flex; gap: 6px; min-width: 0; }
+#linkChips:empty { display: none; }
+.link-chip {
+  max-width: 220px; padding: 4px 10px; border-radius: 999px; font: inherit; font-size: 12px; cursor: pointer;
+  color: var(--muted); background: var(--panel); border: 1px solid var(--border); box-shadow: var(--shadow);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.link-chip:hover { color: var(--text); background: var(--panel-solid); }
+.in-lbl { font-size: 12px; color: var(--muted); margin-right: 4px; }
+.st-note > div + div { margin-top: 6px; }
