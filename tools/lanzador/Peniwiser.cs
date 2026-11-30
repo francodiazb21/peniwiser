@@ -14,11 +14,19 @@ using Microsoft.Win32;
 
 static class Lanzador
 {
-    const string URL = "http://127.0.0.1:5317";
+    // solo para pruebas: Peniwiser.exe --puerto 5398 --sin-ventana (no toca el 5317 ni abre Edge)
+    static string PUERTO = "5317", URL = "http://127.0.0.1:5317";
 
     [STAThread]
-    static int Main()
+    static int Main(string[] args)
     {
+        bool ventana = true;
+        for (int i = 0; i < args.Length; i++)
+        {
+            int n;
+            if (args[i] == "--puerto" && i + 1 < args.Length && int.TryParse(args[i + 1], out n) && n > 1024 && n < 65536) { PUERTO = n.ToString(); URL = "http://127.0.0.1:" + PUERTO; i++; }
+            else if (args[i] == "--sin-ventana") ventana = false;
+        }
         string dir = AppDomain.CurrentDomain.BaseDirectory;
         string node = Path.Combine(dir, @"runtime\node.exe");
         string app = Path.Combine(dir, "app");
@@ -30,7 +38,7 @@ static class Lanzador
         }
         try
         {
-            var psi = new ProcessStartInfo(node, "\"" + serve + "\"");
+            var psi = new ProcessStartInfo(node, "\"" + serve + "\" " + PUERTO);
             psi.WorkingDirectory = app;
             psi.UseShellExecute = false;
             psi.CreateNoWindow = true;
@@ -47,9 +55,10 @@ static class Lanzador
         for (int i = 0; i < 50 && !ok; i++) { ok = Responde(); if (!ok) Thread.Sleep(200); }
         if (!ok)
         {
-            Error("El servidor local de Peniwiser no responde en " + URL + ".\n\nPuede que otro programa esté usando el puerto 5317.");
+            Error("El servidor local de Peniwiser no responde en " + URL + ".\n\nPuede que otro programa esté usando el puerto " + PUERTO + ".");
             return 1;
         }
+        if (!ventana) return 0;
         string edge = BuscarEdge();
         try
         {
