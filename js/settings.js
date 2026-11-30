@@ -1,7 +1,7 @@
 import { PRO_ENFORCED, activateKey, hasLicense, inTrial, licenseKey, removeLicense, TRIAL_DAYS } from './license.js';
 import { $, esc, icon } from './util.js';
 import { board, flyout, layersEl, menuBtn, menuEl, titleEl, toolbar, zoomBox } from './dom.js';
-import { DEFAULT_KEYS, ask, prefs, savePrefs, toast, tr } from './prefs.js';
+import { DEFAULT_KEYS, I18N, ask, prefs, savePrefs, toast, tr } from './prefs.js';
 import { metaCache, note, saveNow } from './note.js';
 import { wheelEl } from './render.js';
 import { swallowNextDown } from './input.js';
@@ -19,6 +19,9 @@ import { dialogEl, refreshSttCached } from './dialogs.js';
 import { buildIntegTab } from './integrations.js';
 
 /* ============================ configuración ============================ */
+// botón de apoyo en la cabecera (tarjeta «ko-fi» de Monetización en Cerebro)
+export const KOFI_URL = 'https://ko-fi.com/eumaker';
+if (I18N) Object.assign(I18N.strings, { 'Apóyame en Ko-fi': 'Support me on Ko-fi' });
 export const settingsEl = $('#settings');
 export let settingsOpen = false, settingsTab = 'mic', capture = null, stopTest = null, testStream = null;
 
@@ -32,7 +35,9 @@ export function openSettings(tab) {
   settingsEl.innerHTML = `
     <div class="st-backdrop"></div>
     <div class="st-panel panel" role="dialog" aria-label="Configuración">
-      <div class="st-head"><span>Configuración</span><button class="ibtn" data-a="close" title="Cerrar (Esc)">${icon('x')}</button></div>
+      <div class="st-head"><span>Configuración</span><div class="st-head-r">
+        <a class="kofi" href="${KOFI_URL}" target="_blank" rel="noopener" title="ko-fi.com/eumaker"><span aria-hidden="true">☕</span><span>Apóyame en Ko-fi</span></a>
+        <button class="ibtn" data-a="close" title="Cerrar (Esc)">${icon('x')}</button></div></div>
       <div class="seg st-tabs">
         <button data-tab="mic">Micrófono y voz</button><button data-tab="keys">Atajos y botones</button><button data-tab="pen">Lápiz y notas</button><button data-tab="data">Datos y copias</button><button data-tab="integ">Integraciones</button>
       </div>
