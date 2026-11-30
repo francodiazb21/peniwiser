@@ -1,0 +1,37 @@
+PENIWISER {{version}}
+Pizarra infinita para tomar notas con lápiz, con notas de voz y transcripción local.
+
+CÓMO ABRIRLO
+1. Descomprime el ZIP entero en una carpeta (por ejemplo, Documentos\Peniwiser).
+2. Abre Peniwiser.exe. Se abre en una ventana propia de Microsoft Edge.
+   Puedes anclarla a la barra de tareas o crear un acceso directo a Peniwiser.exe.
+
+La primera vez, Windows puede mostrar «Windows protegió su PC», porque el programa aún no
+está firmado: pulsa «Más información» y después «Ejecutar de todas formas».
+
+REQUISITOS
+- Windows 10 u 11 de 64 bits, con Microsoft Edge (viene con Windows).
+- No hace falta instalar nada más: Node.js va incluido en la carpeta runtime.
+- Para la transcripción por voz, la primera vez se descarga el modelo de Whisper (necesita
+  internet); después funciona sin conexión.
+
+DÓNDE QUEDAN TUS NOTAS
+Las notas se guardan en el navegador (Edge) de este equipo, en la dirección http://127.0.0.1:5317.
+- Puedes mover la carpeta de Peniwiser o sustituirla por una versión nueva: las notas siguen ahí.
+- Para tenerlas en otro equipo o protegerlas: Configuración → Datos y copias (carpeta
+  sincronizada con OneDrive, Google Drive o Dropbox, y copias .peniwiser).
+- Si borras los datos de navegación de Edge, se borran también las notas que no estén en una
+  carpeta sincronizada o en una copia.
+
+ACTUALIZAR
+Cierra Peniwiser, borra la carpeta antigua y descomprime la nueva en su lugar.
+
+INTEGRACIONES (opcional)
+Para que otras apps abran notas con el enlace peniwiser:, ejecuta una vez
+app\integraciones\instalar.cmd.
+
+APÓYAME
+Si Peniwiser te sirve, puedes invitarme a un café: https://ko-fi.com/eumaker
+
+Incluye Node.js {{node}} (licencia MIT, runtime\LICENSE-node.txt) y los componentes de
+app\THIRD-PARTY-NOTICES.md. Licencia de Peniwiser: app\LICENSE.

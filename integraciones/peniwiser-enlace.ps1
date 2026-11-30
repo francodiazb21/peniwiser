@@ -14,7 +14,10 @@ function Test-Servidor {
   try { return (Invoke-WebRequest "$base/__peniwiser" -UseBasicParsing -TimeoutSec 2).StatusCode -eq 200 } catch { return $false }
 }
 # como Peniwiser.vbs: node serve.js sale solo si ya corre esta misma version, y sustituye a una anterior
-Start-Process -FilePath 'node' -ArgumentList "`"$dir\serve.js`"" -WorkingDirectory $dir -WindowStyle Hidden
+# en la version publicada (ZIP), el node.exe que trae Peniwiser.exe en runtime\; si no, el instalado
+$node = Join-Path (Split-Path $dir) 'runtime\node.exe'
+if (-not (Test-Path $node)) { $node = 'node' }
+Start-Process -FilePath $node -ArgumentList "`"$dir\serve.js`"" -WorkingDirectory $dir -WindowStyle Hidden
 Start-Sleep -Milliseconds 300
 for ($i = 0; $i -lt 20 -and -not (Test-Servidor); $i++) { Start-Sleep -Milliseconds 250 }
 

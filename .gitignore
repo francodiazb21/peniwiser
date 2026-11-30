@@ -1,3 +1,4 @@
 tests/out/
 tools/claves.csv
 dist/
+release/

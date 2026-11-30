@@ -36,3 +36,8 @@ Peniwiser incluye o descarga los siguientes componentes. Cada uno conserva su li
 
 ## Iconos
 - Los iconos de la interfaz siguen el estilo de Lucide (https://lucide.dev), licencia ISC.
+
+## Node.js (solo en la versión de escritorio para Windows)
+- Archivo: `runtime/node.exe` del ZIP de GitHub Releases, que ejecuta el servidor local (`serve.js`).
+- Autor: OpenJS Foundation y colaboradores de Node.js — https://nodejs.org
+- Licencia: MIT (texto completo, con las licencias de sus dependencias, en `runtime/LICENSE-node.txt`).
