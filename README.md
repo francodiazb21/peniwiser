@@ -6,14 +6,17 @@ Dibujas, hablas y la nota aparece junto al dibujo: la transcripción se hace en 
 ![Pizarra de Peniwiser con un guion gráfico, notas de texto y flechas hacia el dibujo](docs/capturas/pizarra.png)
 
 ## Descargar (Windows)
-1. En [Releases](https://github.com/francodiazb21/peniwiser/releases) descarga `Peniwiser-<versión>-windows-x64.zip`.
-2. Descomprímelo entero en una carpeta (por ejemplo, `Documentos\Peniwiser`) y abre **Peniwiser.exe**.
-   Se abre en una ventana propia de Microsoft Edge. No hace falta instalar nada más: Node.js va incluido.
+1. En [Releases](https://github.com/francodiazb21/peniwiser/releases) descarga **`Peniwiser-Setup-<versión>.exe`** y ábrelo.
+2. Pulsa **Instalar**: se instala solo para tu usuario (sin pedir administrador) y deja un acceso en el menú Inicio
+   y, si quieres, en el escritorio. No hace falta instalar nada más: Node.js va incluido.
 3. La primera vez, Windows puede mostrar «Windows protegió su PC» (el programa aún no está firmado):
    pulsa **Más información → Ejecutar de todas formas**.
 
-Requisitos: Windows 10 u 11 de 64 bits con Microsoft Edge. Para actualizar, cierra Peniwiser y sustituye la carpeta
-por la nueva: las notas no se pierden (ver [Datos](#datos)).
+¿Sin instalar? Descarga el ZIP portable (`Peniwiser-<versión>-windows-x64.zip`), descomprímelo y abre `Peniwiser.exe`.
+Se desinstala desde **Configuración de Windows → Aplicaciones instaladas**; tus notas no se borran.
+
+Requisitos: Windows 10 u 11 de 64 bits con Microsoft Edge. Para actualizar, abre el instalador de la versión nueva
+(o sustituye la carpeta del ZIP): las notas no se pierden (ver [Datos](#datos)).
 
 Si Peniwiser te sirve, puedes apoyarme en **[Ko-fi](https://ko-fi.com/eumaker)** (también desde Configuración).
 
@@ -212,7 +215,8 @@ carpeta sincronizada. (La conexión directa con la API de Dropbox está preparad
 - `sw.js` — service worker: abre sin conexión y permite instalarla como app
 - `_headers`, `tools/dist.js` — para publicar en web: `node tools/dist.js` deja en `dist/` solo lo que se sube
 - `tools/release.js`, `tools/lanzador/` — versión de escritorio: `node tools/release.js 0.1.0` arma
-  `release/Peniwiser-0.1.0-windows-x64.zip` (Peniwiser.exe, la app del último commit y Node incluido)
+  `release/Peniwiser-Setup-0.1.0.exe` (instalador) y `release/Peniwiser-0.1.0-windows-x64.zip` (portable): Peniwiser.exe,
+  la app del último commit y Node incluido
 - `docs/capturas/` — imágenes del README; `node tests/run.js capturas` las rehace
 
 ## Pruebas

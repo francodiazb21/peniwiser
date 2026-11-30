@@ -2,9 +2,9 @@ PENIWISER {{version}}
 Pizarra infinita para tomar notas con lápiz, con notas de voz y transcripción local.
 
 CÓMO ABRIRLO
-1. Descomprime el ZIP entero en una carpeta (por ejemplo, Documentos\Peniwiser).
-2. Abre Peniwiser.exe. Se abre en una ventana propia de Microsoft Edge.
-   Puedes anclarla a la barra de tareas o crear un acceso directo a Peniwiser.exe.
+- Con el instalador (Peniwiser-Setup.exe): ábrelo desde el menú Inicio o el acceso del escritorio.
+- Con el ZIP portable: descomprímelo entero en una carpeta y abre Peniwiser.exe.
+Se abre en una ventana propia de Microsoft Edge.
 
 La primera vez, Windows puede mostrar «Windows protegió su PC», porque el programa aún no
 está firmado: pulsa «Más información» y después «Ejecutar de todas formas».
@@ -23,8 +23,9 @@ Las notas se guardan en el navegador (Edge) de este equipo, en la dirección htt
 - Si borras los datos de navegación de Edge, se borran también las notas que no estén en una
   carpeta sincronizada o en una copia.
 
-ACTUALIZAR
-Cierra Peniwiser, borra la carpeta antigua y descomprime la nueva en su lugar.
+ACTUALIZAR Y DESINSTALAR
+Para actualizar, abre el instalador de la versión nueva (o, con el ZIP, sustituye la carpeta).
+Para desinstalar: Configuración de Windows → Aplicaciones instaladas → Peniwiser. Las notas no se borran.
 
 INTEGRACIONES (opcional)
 Para que otras apps abran notas con el enlace peniwiser:, ejecuta una vez

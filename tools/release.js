@@ -65,7 +65,20 @@ for (const p of ['tools', 'tests', 'PENDIENTES.md']) if (fs.existsSync(path.join
 
 // 5. ZIP con la carpeta Peniwiser dentro
 run(TAR, ['-a', '-cf', ZIP, '-C', REL, 'Peniwiser']);
-const sha = crypto.createHash('sha256').update(fs.readFileSync(ZIP)).digest('hex');
+
+// 6. instalador: un solo .exe con el ZIP dentro (tools/lanzador/Instalador.cs)
+const SETUP = path.join(REL, `Peniwiser-Setup-${version}.exe`);
+const verCs = path.join(REL, 'Version.cs');
+fs.writeFileSync(verCs, `static class Version { public const string VERSION = "${version}"; }\n`);
+fs.rmSync(SETUP, { force: true });
+run(CSC, ['/nologo', '/target:winexe', '/optimize', '/codepage:65001', '/platform:anycpu',
+  `/win32icon:${path.join(ROOT, 'icons', 'icon.ico')}`, `/out:${SETUP}`, `/resource:${ZIP},peniwiser.zip`,
+  '/r:System.dll', '/r:System.Drawing.dll', '/r:System.Windows.Forms.dll', '/r:System.IO.Compression.dll', '/r:System.IO.Compression.FileSystem.dll',
+  path.join(__dirname, 'lanzador', 'Instalador.cs'), verCs], { stdio: 'inherit' });
+fs.rmSync(verCs);
+
 console.log(`Peniwiser ${version} (commit ${commit}, Node ${process.version})`);
-console.log(`${path.relative(ROOT, ZIP)}: ${(fs.statSync(ZIP).size / 1048576).toFixed(1)} MB`);
-console.log(`SHA-256: ${sha}`);
+for (const f of [SETUP, ZIP]) {
+  const sha = crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex');
+  console.log(`${path.relative(ROOT, f)}: ${(fs.statSync(f).size / 1048576).toFixed(1)} MB  SHA-256 ${sha}`);
+}

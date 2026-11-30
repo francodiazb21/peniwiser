@@ -26,6 +26,7 @@ static class Lanzador
             int n;
             if (args[i] == "--puerto" && i + 1 < args.Length && int.TryParse(args[i + 1], out n) && n > 1024 && n < 65536) { PUERTO = n.ToString(); URL = "http://127.0.0.1:" + PUERTO; i++; }
             else if (args[i] == "--sin-ventana") ventana = false;
+            else if (args[i] == "--desinstalar") return Desinstalar(Array.IndexOf(args, "--silencioso") >= 0);
         }
         string dir = AppDomain.CurrentDomain.BaseDirectory;
         string node = Path.Combine(dir, @"runtime\node.exe");
@@ -71,6 +72,51 @@ static class Lanzador
             return 1;
         }
         return 0;
+    }
+
+    /// <summary>Lo llama «Aplicaciones instaladas» (lo registra el instalador). Las notas, que viven en Edge, se quedan.</summary>
+    static int Desinstalar(bool silencioso)
+    {
+        string dir = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\');
+        if (!silencioso && MessageBox.Show("¿Desinstalar Peniwiser?\n\nTus notas no se borran: siguen guardadas en Edge (y en tu carpeta sincronizada, si elegiste una). " +
+            "Si vuelves a instalar Peniwiser, aparecerán de nuevo.", "Peniwiser", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return 1;
+        try
+        {
+            var req = (HttpWebRequest)WebRequest.Create(URL + "/__peniwiser/quit");
+            req.Method = "POST"; req.Timeout = 1500; req.Proxy = null; req.ContentLength = 0;
+            req.Headers.Add("X-Peniwiser", "1");
+            using (req.GetResponse()) { }
+        }
+        catch { }
+        foreach (var lnk in new[] {
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "Peniwiser.lnk"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "Peniwiser.lnk") })
+            try { if (File.Exists(lnk) && ApuntaA(lnk, Path.Combine(dir, "Peniwiser.exe"))) File.Delete(lnk); } catch { } // no el de otra copia
+        try { Registry.CurrentUser.DeleteSubKeyTree(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\Peniwiser", false); } catch { }
+        // solo se borra la carpeta si es una instalación (tiene app\ y runtime\); se hace cuando este proceso ya ha salido
+        bool soloPeniwiser = Directory.Exists(Path.Combine(dir, "app")) && Directory.Exists(Path.Combine(dir, "runtime"));
+        foreach (var e in Directory.GetFileSystemEntries(dir))
+        {
+            var n = Path.GetFileName(e).ToLowerInvariant();
+            if (n != "app" && n != "runtime" && n != "peniwiser.exe" && n != "leeme.txt") soloPeniwiser = false; // nada ajeno
+        }
+        if (soloPeniwiser)
+        {
+            var psi = new ProcessStartInfo("cmd.exe", "/c timeout /t 2 /nobreak >nul & rmdir /s /q \"" + dir + "\"");
+            psi.CreateNoWindow = true; psi.UseShellExecute = false; psi.WorkingDirectory = Path.GetTempPath();
+            Process.Start(psi);
+        }
+        if (!silencioso) MessageBox.Show("Peniwiser se ha desinstalado.", "Peniwiser", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        return 0;
+    }
+
+    static bool ApuntaA(string lnk, string exe)
+    {
+        var tipo = Type.GetTypeFromProgID("WScript.Shell");
+        object sh = Activator.CreateInstance(tipo);
+        object a = tipo.InvokeMember("CreateShortcut", System.Reflection.BindingFlags.InvokeMethod, null, sh, new object[] { lnk });
+        var destino = a.GetType().InvokeMember("TargetPath", System.Reflection.BindingFlags.GetProperty, null, a, null) as string;
+        return string.Equals(destino, exe, StringComparison.OrdinalIgnoreCase);
     }
 
     static bool Responde()
