@@ -18,6 +18,7 @@ export function buildLayersPanel() {
     <div class="layers-tab panel" title="Capas">${icon('layers')}<div class="bars"></div><span class="count"></span><span class="tcount" hidden></span></div>
     <div class="layers-body panel">
       <div class="lb-head"><span>Capas</span><button class="ibtn" data-act="add" title="Nueva capa de dibujo">${icon('plus')}</button></div>
+      <div class="lb-scroll">
       <div class="lb-section"><span>Notas de texto y voz</span><span class="lb-sbtns">
         <button class="ibtn" data-act="trec" title="Grabar nota de voz">${icon('mic')}</button>
         <button class="ibtn" data-act="tvoice" title="Transcribir voz a texto">${icon('transcribe')}</button>
@@ -39,6 +40,7 @@ export function buildLayersPanel() {
       <div class="lb-mirrors"></div>
       <div class="lb-section"><span>Imágenes · debajo del dibujo</span><button class="ibtn" data-act="addimg" title="Agregar imagen">${icon('plus')}</button></div>
       <div class="lb-imgs"></div>
+      </div>
     </div>`;
   layersEl.addEventListener('pointerenter', (e) => { if (e.pointerType !== 'touch') { clearTimeout(layersTimer); setLayersOpen(true); } });
   layersEl.addEventListener('pointerleave', (e) => {

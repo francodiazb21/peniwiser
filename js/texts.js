@@ -36,8 +36,8 @@ export const AUDIO_BARS = 24;
 export const CORNERS = ['tl', 'tr', 'bl', 'br'];
 export const SIDES = ['t', 'r', 'b', 'l'];
 export const SIDE_NORMAL = { t: [0, -1], r: [1, 0], b: [0, 1], l: [-1, 0] };
-export const handlesHtml = () => `<div class="tn-h">${
-  CORNERS.map((c) => `<i class="tn-rz" data-c="${c}" title="Arrastra para cambiar el tamaño"></i>`).join('')}${
+export const handlesHtml = (tip = 'Arrastra para cambiar el tamaño') => `<div class="tn-h">${
+  CORNERS.map((c) => `<i class="tn-rz" data-c="${c}" title="${tip}"></i>`).join('')}${
   SIDES.map((c) => `<i class="tn-pt" data-c="${c}" title="Señalar un punto del dibujo"></i>`).join('')}</div>`;
 /** Las flechas antiguas salían de las esquinas: pasan al lado que mejor mira hacia su punta. */
 export function sideFor(t, p, taken) {
@@ -83,7 +83,7 @@ export function makeTextEl(t) {
       <button class="ibtn tsz" data-a="bigger" title="Letra más grande">A<small>+</small></button>
       <button class="ibtn del" data-a="del" title="Eliminar nota">${icon('trash')}</button>
     </div></div>
-    <div class="tn-text"></div>${handlesHtml()}`;
+    <div class="tn-text"></div>${handlesHtml('Arrastra para cambiar ancho y alto. Con el botón lateral o Mayús, proporcional')}`;
   return el;
 }
 
@@ -272,14 +272,23 @@ export function moveResize(e) {
   const p = screenToWorld(e.clientX, e.clientY);
   p.x -= gx; p.y -= gy;
   const w = left ? ax - p.x : p.x - ax, h = top ? ay - p.y : p.y - ay;
-  // escala proporcional: la esquina arrastrada proyectada sobre la diagonal de la nota.
-  // Caja y letra crecen juntas, así el texto conserva sus saltos de línea.
-  const minK = 7 / (fs0 * view.scale); // la letra no baja de ~7 px en pantalla
-  const k = Math.max(minK, (w * w0 + h * h0) / (w0 * w0 + h0 * h0));
-  t.fs = fs0 * k;
-  t.mw = mw0 * k;
-  t.bw = bw0 * k;
-  t.bh = bh0 * k;
+  if (isAudio(t) || e.shiftKey || (e.buttons & 2)) {
+    // escala proporcional (siempre en las notas de voz; en las de texto, con Mayús o el botón lateral):
+    // la esquina arrastrada proyectada sobre la diagonal de la nota.
+    // Caja y letra crecen juntas, así el texto conserva sus saltos de línea.
+    const minK = 7 / (fs0 * view.scale); // la letra no baja de ~7 px en pantalla
+    const k = Math.max(minK, (w * w0 + h * h0) / (w0 * w0 + h0 * h0));
+    t.fs = fs0 * k;
+    t.mw = mw0 * k;
+    t.bw = bw0 * k;
+    t.bh = bh0 * k;
+  } else {
+    // ancho y alto libres: la letra no cambia y el texto se reparte en la caja (el alto nunca baja del que ocupa)
+    t.fs = fs0;
+    t.mw = mw0;
+    t.bw = Math.max(fs0 * 3, w);
+    t.bh = Math.max(0, h);
+  }
   el._measure = true;
   t.x = left ? ax - t.bw : ax;
   positionText(t, el); // mide el alto real
@@ -378,7 +387,8 @@ export function goToText(t) {
 
 /* ---- arrastrar / seleccionar / botones ---- */
 textsEl.addEventListener('pointerdown', (e) => {
-  if (e.button !== 0 && e.pointerType === 'mouse') return;
+  // el botón derecho solo vale en los arcos (redimensionar en proporción), también si el lápiz llega como ratón
+  if (e.button !== 0 && e.pointerType === 'mouse' && !(e.button === 2 && e.target.closest('.tnote .tn-rz'))) return;
   // punta de un puntero: se arrastra para apuntar a otro sitio
   const hit = e.target.closest('.tp-hit');
   if (hit) {

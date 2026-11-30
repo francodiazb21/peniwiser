@@ -259,14 +259,22 @@ button:focus:not(:focus-visible) { outline: none; }
 .layers-tab .bars i.on { background: var(--accent); }
 .layers-tab .bars i.off { opacity: .35; }
 .layers-tab .count { font-size: 11px; font-variant-numeric: tabular-nums; }
+/*
+ * El panel cabe en la franja libre sobre el zoom: de 14 px arriba a 58 px abajo (de ahí los 72 px de
+ * alto que se restan y los 22 px que se sube). La cabecera con «Nueva capa» queda fija; el resto se desplaza.
+ */
 .layers-body {
+  --ly: calc(-50% - 22px);
   position: absolute; right: 0; top: 50%; width: 264px; padding: 8px;
-  transform: translate(10px, -50%); opacity: 0; pointer-events: none;
+  display: flex; flex-direction: column;
+  max-height: calc(100vh - 72px); max-height: calc(100dvh - 72px);
+  transform: translate(10px, var(--ly)); opacity: 0; pointer-events: none;
   transition: opacity .16s ease, transform .2s cubic-bezier(.2, .8, .2, 1);
 }
-#layers.open .layers-body { opacity: 1; transform: translate(0, -50%); pointer-events: auto; }
+#layers.open .layers-body { opacity: 1; transform: translate(0, var(--ly)); pointer-events: auto; }
 #layers.open .layers-tab { opacity: 0; }
-.lb-head { display: flex; align-items: center; justify-content: space-between; padding: 2px 4px 6px 8px; font-weight: 600; }
+.lb-head { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 2px 4px 6px 8px; font-weight: 600; }
+.lb-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
 .lb-list { max-height: min(56vh, 460px); overflow-y: auto; scrollbar-width: thin; }
 .layer {
   display: flex; align-items: center; gap: 6px; padding: 4px; border-radius: 10px; cursor: pointer;
@@ -457,7 +465,7 @@ button:focus:not(:focus-visible) { outline: none; }
 .st-head-r { display: flex; align-items: center; gap: 8px; }
 .kofi {
   display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 999px;
-  background: #72a4f2; color: #fff; font-size: 12.5px; font-weight: 600; text-decoration: none;
+  background: #3b7be0; color: #fff; font-size: 12.5px; font-weight: 600; text-decoration: none;
   transition: filter .15s ease, transform .15s ease;
 }
 .kofi:hover { filter: brightness(1.06); transform: translateY(-1px); }
@@ -640,6 +648,8 @@ button:focus:not(:focus-visible) { outline: none; }
 .mrow .mchip line { stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-dasharray: 3 2.5; }
 .lb-mirrors { max-height: min(18vh, 160px); overflow-y: auto; scrollbar-width: thin; }
 .lb-imgs { max-height: min(22vh, 180px); overflow-y: auto; scrollbar-width: thin; }
+/* en ventanas bajas, una sola barra de desplazamiento para todo el panel: dos juntas no se aciertan con el lápiz */
+@media (max-height: 800px) { .lb-texts, .lb-list, .lb-mirrors, .lb-imgs { max-height: none; overflow: visible; } }
 .irow .lname small { margin-left: 6px; color: var(--muted); font-size: 11px; }
 .irow .ithumb { background: repeating-conic-gradient(var(--hover) 0 25%, transparent 0 50%) 0 0 / 8px 8px; }
 
