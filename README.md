@@ -1,9 +1,50 @@
-# Peniwiser
+<p align="center">
+  <img src="icons/icon-256.png" alt="Peniwiser" width="120">
+</p>
 
-Pizarra infinita para notas e ideas rápidas con lápiz (pensada para tabletas como la Huion Kamvas 13).
-Dibujas, hablas y la nota aparece junto al dibujo: la transcripción se hace en tu equipo, sin enviar tu voz a ningún sitio.
+<h1 align="center">Peniwiser</h1>
 
-![Pizarra de Peniwiser con un guion gráfico, notas de texto y flechas hacia el dibujo](docs/capturas/pizarra.png)
+<p align="center">
+  Pizarra infinita para notas e ideas rápidas con lápiz.<br>
+  Dibujas, hablas y la nota aparece junto al dibujo: la voz se transcribe en tu equipo, sin enviarla a ningún sitio.
+</p>
+
+<p align="center">
+  <img alt="Windows 10 y 11" src="https://img.shields.io/badge/escritorio-Windows%2010%20%C2%B7%2011-4f86ff">
+  <img alt="Microsoft Edge o Chrome" src="https://img.shields.io/badge/navegador-Edge%20%7C%20Chrome-2f3540">
+  <img alt="Voz a texto local con Whisper" src="https://img.shields.io/badge/voz%20a%20texto-local%20%C2%B7%20Whisper-8a5cf6">
+  <img alt="Lápiz con presión" src="https://img.shields.io/badge/l%C3%A1piz-Windows%20Ink-ff8a3d">
+</p>
+
+<p align="center">
+  <a href="https://ko-fi.com/eumaker"><img alt="ko-fi" src="https://ko-fi.com/img/githubbutton_sm.svg"></a>
+</p>
+
+<p align="center">
+  <img src="docs/capturas/pizarra.png" alt="Pizarra de Peniwiser con un guion gráfico, notas de texto y flechas hacia el dibujo" width="760">
+</p>
+
+**Peniwiser** está pensado para tabletas con lápiz como la Huion Kamvas 13: una pizarra sin bordes con capas, formas,
+lazo, dibujo en espejo, imágenes de referencia, notas de texto y de voz con flechas hacia el dibujo, y exportación a
+PNG, SVG y PDF. Las notas se guardan en tu equipo y, si quieres, en una carpeta sincronizada (OneDrive o similar).
+
+> Se descarga desde [Releases](https://github.com/francodiazb21/peniwiser/releases/latest) con un instalador para
+> Windows que ya incluye todo lo necesario ([Descargar](#descargar-windows)).
+
+## Índice
+- [Descargar (Windows)](#descargar-windows)
+- [Abrir desde el código](#abrir-desde-el-código)
+- [Presión del lápiz](#presión-del-lápiz)
+- [Uso](#uso)
+  - [Selección con lazo](#selección-con-lazo) · [Dibujo en espejo](#dibujo-en-espejo) · [Formas](#formas) · [Buscar y exportar](#buscar-y-exportar)
+  - [Rueda de zoom](#rueda-de-zoom) · [Imágenes](#imágenes-lienzo-o-referencia)
+  - [Notas de voz](#notas-de-voz-audio) · [Transcribir voz a texto](#transcribir-voz-a-texto) · [Tamaño y punteros de las notas](#tamaño-y-punteros-de-las-notas)
+- [Integraciones (Cerebro y otras apps)](#integraciones-cerebro-y-otras-apps)
+- [Configuración](#configuración)
+- [Datos](#datos)
+- [Archivos](#archivos)
+- [Pruebas](#pruebas)
+- [Licencia](#licencia)
 
 ## Descargar (Windows)
 1. En [Releases](https://github.com/francodiazb21/peniwiser/releases) descarga **`Peniwiser-Setup-<versión>.exe`** y ábrelo.
@@ -158,6 +199,7 @@ Con **Cerebro** (planificador en árbol de tarjetas), la pestaña 🔌 de una ta
 recuerda la tarjeta: junto al título aparece un botón 🧠 que vuelve a ella (en Cerebro hay que ejecutar una vez
 `Diseno\planificador\abrir-imagen\instalar.cmd`). En **Configuración → Integraciones** se ven los vínculos de la nota
 (abrir, quitar), se copia el enlace de la nota (para «Vincular existente» en Cerebro) y se elige de qué apps aceptar peticiones.
+
 ## Configuración
 - **Micrófono y voz**: qué micrófono usar (con prueba de nivel), reducción de ruido e idioma.
   La transcripción escucha el micrófono elegido en Edge 135 o posterior.
@@ -225,3 +267,7 @@ comprueba dibujar, deshacer, guardar y recargar, un recorrido por toda la interf
 exportar, formas, Dropbox (simulado), bienvenida y la interfaz en inglés (menos de un minuto).
 `node tests/run.js --chrome` las pasa en Google Chrome. `node tests/run.js --todas` añade la prueba de esfuerzo y la de voz (descarga Whisper la
 primera vez); `node tests/run.js lazo` ejecuta solo una; `--ventana` las muestra en pantalla.
+
+## Licencia
+Copyright © 2026 francodiazb21. Todos los derechos reservados (ver [LICENSE](LICENSE)). Las librerías incluidas tienen
+sus propias licencias: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
