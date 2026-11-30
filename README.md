@@ -1,12 +1,29 @@
 # Peniwiser
 
-Pizarra infinita para notas e ideas rápidas con lápiz (pensada para Huion Kamvas 13).
+Pizarra infinita para notas e ideas rápidas con lápiz (pensada para tabletas como la Huion Kamvas 13).
+Dibujas, hablas y la nota aparece junto al dibujo: la transcripción se hace en tu equipo, sin enviar tu voz a ningún sitio.
 
-## Abrir
+![Pizarra de Peniwiser con un guion gráfico, notas de texto y flechas hacia el dibujo](docs/capturas/pizarra.png)
+
+## Descargar (Windows)
+1. En [Releases](https://github.com/francodiazb21/peniwiser/releases) descarga `Peniwiser-<versión>-windows-x64.zip`.
+2. Descomprímelo entero en una carpeta (por ejemplo, `Documentos\Peniwiser`) y abre **Peniwiser.exe**.
+   Se abre en una ventana propia de Microsoft Edge. No hace falta instalar nada más: Node.js va incluido.
+3. La primera vez, Windows puede mostrar «Windows protegió su PC» (el programa aún no está firmado):
+   pulsa **Más información → Ejecutar de todas formas**.
+
+Requisitos: Windows 10 u 11 de 64 bits con Microsoft Edge. Para actualizar, cierra Peniwiser y sustituye la carpeta
+por la nueva: las notas no se pierden (ver [Datos](#datos)).
+
+Si Peniwiser te sirve, puedes apoyarme en **[Ko-fi](https://ko-fi.com/eumaker)** (también desde Configuración).
+
+| Capas, notas de texto y de voz | Notas en tu carpeta de OneDrive (o similar) |
+|---|---|
+| ![Panel de capas abierto](docs/capturas/capas.png) | ![Configuración, Datos y copias](docs/capturas/configuracion-datos.png) |
+
+## Abrir desde el código
 Doble clic en **Peniwiser.lnk** (o `Peniwiser.vbs`). Arranca un servidor local oculto
 (`node serve.js`, puerto 5317) y abre Edge en una ventana de aplicación.
-Copia el acceso directo al escritorio o fíjalo en la barra de tareas si quieres.
-
 Requisitos: Node.js y Microsoft Edge (o Chrome).
 
 ## Presión del lápiz
@@ -169,10 +186,9 @@ ventana lee lo que se haya cambiado desde otro equipo. Si una nota se editó en 
 se conservan las dos versiones: la otra aparece como "(conflicto)". Edge pregunta el permiso para la
 carpeta; con "Permitir en todas las visitas" no vuelve a preguntar.
 
-**Dropbox por API:** en equipos sin el programa de Dropbox, **Conectar Dropbox** (en la misma
-pestaña) enlaza tu cuenta con OAuth: la app solo ve su carpeta `/Apps/Peniwiser` y usa el mismo
-formato que la carpeta. Un punto junto al título indica si está sincronizada, guardando, sin
-conexión o con error. (El botón aparece cuando la app está registrada en Dropbox: ver PENDIENTES.)
+Así las notas quedan **en tu equipo y en tu propia nube** (OneDrive, Google Drive, Dropbox o similar, con su programa
+de sincronización instalado): Peniwiser no tiene servidor ni cuentas. Para usarlas en otro equipo, elige allí la misma
+carpeta sincronizada. (La conexión directa con la API de Dropbox está preparada en `js/dropbox.js`, pero esta versión no la ofrece.)
 
 ## Archivos
 - `index.html`, `css/style.css` — la página y su estilo
@@ -194,7 +210,10 @@ conexión o con error. (El botón aparece cuando la app está registrada en Drop
 - `js/dropbox.js` — conexión con Dropbox (OAuth PKCE) con la misma forma que una carpeta
 - `tests/` — pruebas automáticas con Edge headless (ver abajo)
 - `sw.js` — service worker: abre sin conexión y permite instalarla como app
-- `_headers`, `tools/dist.js` — para publicar: `node tools/dist.js` deja en `dist/` solo lo que se sube
+- `_headers`, `tools/dist.js` — para publicar en web: `node tools/dist.js` deja en `dist/` solo lo que se sube
+- `tools/release.js`, `tools/lanzador/` — versión de escritorio: `node tools/release.js 0.1.0` arma
+  `release/Peniwiser-0.1.0-windows-x64.zip` (Peniwiser.exe, la app del último commit y Node incluido)
+- `docs/capturas/` — imágenes del README; `node tests/run.js capturas` las rehace
 
 ## Pruebas
 `node tests/run.js` abre Edge sin ventana (puerto 5390, perfil nuevo: no toca tus notas) y
