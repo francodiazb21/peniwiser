@@ -220,6 +220,9 @@ export async function readDoc(fh) {
   if (!doc || doc.app !== 'peniwiser' || !doc.meta || !doc.data) throw new Error('nota.json no válida');
   return doc;
 }
+/** ¿La nota no tiene nada dibujado ni escrito? */
+export const isBlank = (data) => !data || (!(data.texts || []).length && !(data.images || []).length &&
+  (data.layers || []).every((l) => !(l.strokes || []).length && !l.chunks));
 /** Ids nuevos para los audios e imágenes de una copia (no deben pisar los de la original). */
 export function freshMediaIds(data) {
   const remap = new Map();
@@ -313,7 +316,12 @@ export async function scanFolder() {
         if (R.updated === L.updated) { folderState[name] = { mod, updated: L.updated }; saveFolderState(); continue; }
         const localChanged = !st || L.updated !== st.updated, remoteChanged = !st || R.updated !== st.updated;
         const openDirty = note && note.id === name && note.dirty;
-        if (!localChanged && !openDirty) { await importDoc(dir, doc, mod); changed = true; }
+        // una nota local vacía con el mismo id (p. ej. creada por un enlace de Cerebro antes de conectar
+        // la carpeta) no es un conflicto: manda la de la carpeta. Y al revés, una vacía en la carpeta no pisa la local.
+        const blankLocal = localChanged && remoteChanged && !openDirty && isBlank(await Store.getData(name));
+        const blankRemote = localChanged && remoteChanged && !blankLocal && isBlank(doc.data);
+        if ((!localChanged && !openDirty) || blankLocal) { await importDoc(dir, doc, mod); changed = true; }
+        else if (blankRemote) await writeNote(name);
         else if (!remoteChanged) await writeNote(name);
         else {
           // las dos versiones cambiaron: se queda la más reciente y la otra se guarda aparte

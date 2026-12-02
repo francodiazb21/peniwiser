@@ -169,7 +169,14 @@ export async function importBackup(e) {
     } else {
       // copias .json antiguas (versión 2): medios en base64 dentro del JSON
       const json = JSON.parse(await file.text());
-      if (json.app !== 'peniwiser' || !Array.isArray(json.notes)) throw new Error('formato');
+      if (json.app !== 'peniwiser') throw new Error('formato');
+      // archivos de una carpeta sincronizada: la lista (index.json) o una nota suelta (<id>/nota.json)
+      if (Array.isArray(json.notes) && json.notes.length && !json.notes.some((n) => n && n.meta)) {
+        toast('Ese archivo es la lista de una carpeta sincronizada: elige la carpeta entera en Configuración → Datos y copias → Elegir carpeta');
+        return;
+      }
+      if (json.meta && json.data && !json.notes) json.notes = [{ meta: json.meta, data: json.data }];
+      if (!Array.isArray(json.notes)) throw new Error('formato');
       items = json.notes.map(({ meta, data, audio }) => ({
         meta, data: async () => data,
         media: (audio || []).map((a) => ({ id: a.id, blob: async () => (await fetch(a.data)).blob() })),

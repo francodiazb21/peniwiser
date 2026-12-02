@@ -95,6 +95,27 @@ module.exports = {
       return { st, txt, after: T.folderStatus };`);
     t.check('nota ilegible → aviso, y se recupera', I.st === 'error' && I.after === 'ok', I);
 
+    // 8b. navegador con los datos borrados: un enlace de Cerebro creó la nota vacía con el mismo id
+    //     → al leer la carpeta manda la de la carpeta, sin "(conflicto)" y sin pisar el archivo
+    const Lb = await t.ev(`
+      await T.Store.put({ id: 'nD', name: 'D', created: 1, updated: Date.now() }, { id: 'nD', layers: [{ id: 'L', name: 'Capa 1', visible: true, opacity: 1, strokes: [] }], texts: [], images: [], view: { x: 0, y: 0, scale: 1 } }, true);
+      delete T.folderState.nD;
+      await H.write('nD/nota.json', H.doc('nD', 'D con contenido', 3000, { texts: [{ id: 't1', text: 'hola', x: 0, y: 0, fs: 16 }] }));
+      await T.folderScan();
+      const d = await T.Store.getData('nD'), f = JSON.parse(await H.read('nD/nota.json'));
+      return { names: await H.names(), texts: d.texts.length, file: f.data.texts.length };`);
+    t.check('nota local vacía no gana a la de la carpeta', Lb.texts === 1 && Lb.file === 1 && !Lb.names.some((n) => n.startsWith('D con contenido (')), Lb);
+
+    // 8c. "Importar copia" con una nota.json suelta de la carpeta, y con su index.json (aviso)
+    const Lc = await t.ev(`
+      const inp = document.querySelector('#importInput');
+      const give = async (name, text) => { const dt = new DataTransfer(); dt.items.add(new File([text], name, { type: 'application/json' })); inp.files = dt.files; await T.importBackup({ target: inp }); };
+      await give('nota.json', H.doc('nE', 'E suelta', 4000));
+      await give('index.json', JSON.stringify({ app: 'peniwiser', version: 1, updated: 1, notes: [{ id: 'x', name: 'x', created: 1, updated: 1 }] }));
+      await H.sleep(100);
+      return { names: await H.names(), toast: document.querySelector('.toast:last-of-type, #toast')?.innerText || '' };`);
+    t.check('importar nota.json suelta', Lc.names.includes('E suelta'), Lc);
+
     // 9. tras recargar, la carpeta se recuerda
     await t.reload();
     const J = await t.ev(`await H.sleep(500); return { status: T.folderStatus, names: await H.names() };`);

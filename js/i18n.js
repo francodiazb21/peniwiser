@@ -91,6 +91,7 @@ window.PENIWISER_I18N = {
       // copias
       'Preparando la copia…': 'Preparing the backup…', 'No se pudo guardar la copia': 'Could not save the backup',
       'El archivo no es una copia válida de Peniwiser': 'The file is not a valid Peniwiser backup',
+      'Ese archivo es la lista de una carpeta sincronizada: elige la carpeta entera en Configuración → Datos y copias → Elegir carpeta': 'That file is the list of a synced folder: choose the whole folder in Settings → Data and backups → Choose folder',
       'Aún no has guardado ninguna copia de seguridad.': "You haven't saved a backup yet.", 'Guardar copia': 'Save backup', 'Más tarde': 'Later',
 
       // carpeta sincronizada
