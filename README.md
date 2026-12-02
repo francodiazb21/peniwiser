@@ -226,8 +226,7 @@ y se elige cada cuánto recordar la copia (por defecto, cada semana si hubo camb
 
 **Copia automática en este equipo:** el navegador puede borrar sus datos sin avisar (al borrar los datos de
 navegación, en una limpieza o si falta espacio). Por eso Peniwiser escribe además cada nota en el disco, fuera
-del navegador, en `%LOCALAPPDATA%\Peniwiser
-otas` (mismo formato que la carpeta de notas). Al abrirse, recupera
+del navegador, en `%LOCALAPPDATA%\Peniwiser\notas` (mismo formato que la carpeta de notas). Al abrirse, recupera
 sola cualquier nota que el navegador haya perdido, y si el navegador olvidó la carpeta sincronizada, pide
 elegirla otra vez. Guarda cómo quedó cada nota los últimos 14 días que se editó (`_historial`), la versión anterior
 si una nota con contenido se queda vacía, y las notas borradas durante 60 días (`_papelera`). Desinstalar o
