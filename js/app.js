@@ -8,7 +8,6 @@
  */
 
 import { dpr } from './util.js';
-import { loadLicense } from './license.js';
 import { UI_LANG, prefs, savePrefs, toast, tr } from './prefs.js';
 import { Store } from './store.js';
 import { buildStroke } from './strokes.js';
@@ -66,7 +65,6 @@ export async function init() {
   protectStorage();
   // abrir sin conexión e instalarla como app (sw.js: primero la red, la caché si no hay)
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch((e) => console.warn('service worker', e));
-  loadLicense();
   refreshSttCached();
   // bienvenida solo la primera vez y sin notas (quien ya usaba Peniwiser no la necesita)
   if (!prefs.welcomed) {

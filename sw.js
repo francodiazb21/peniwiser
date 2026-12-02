@@ -5,13 +5,13 @@
 // la primera vez que se usa. Solo toca las peticiones a la propia web: el modelo de Whisper lo
 // guarda transformers.js en su propia caché.
 'use strict';
-const CACHE = 'peniwiser-app-3';
+const CACHE = 'peniwiser-app-4';
 // si se añade un módulo a js/, añadirlo aquí (tests/sinconexion.test.js lo comprueba)
 const APP = [
   './', 'index.html', 'css/style.css', 'manifest.webmanifest',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
   'js/i18n.js', 'js/app.js', 'js/autocopia.js', 'js/backup.js', 'js/dialogs.js', 'js/dom.js', 'js/dropbox.js', 'js/export.js', 'js/hand.js', 'js/history.js',
-  'js/images.js', 'js/input.js', 'js/keys.js', 'js/lasso.js', 'js/layers.js', 'js/license.js', 'js/mirror.js', 'js/note.js', 'js/notes.js',
+  'js/images.js', 'js/input.js', 'js/keys.js', 'js/lasso.js', 'js/layers.js', 'js/mirror.js', 'js/note.js', 'js/notes.js',
   'js/prefs.js', 'js/render.js', 'js/settings.js', 'js/store.js', 'js/strokes.js', 'js/sync.js', 'js/texts.js',
   'js/toolbar.js', 'js/util.js', 'js/voice.js', 'js/stt-worker.js', 'js/integrations.js', 'css/integrations.css',
 ];

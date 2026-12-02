@@ -1,5 +1,4 @@
 tests/out/
-tools/claves.csv
 dist/
 release/
 tools/lanzador/bin/

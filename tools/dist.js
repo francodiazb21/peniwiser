@@ -1,6 +1,6 @@
 // Prepara la carpeta dist/ con lo que se publica, y nada más.
 //   node tools/dist.js
-// Fuera quedan tools/ (keygen y claves), tests/, PENDIENTES.md, el servidor local y el acceso directo.
+// Fuera quedan tools/, tests/, PENDIENTES.md, el servidor local y el acceso directo.
 // Después se sube dist/ a Cloudflare Pages o Netlify (las cabeceras van en dist/_headers).
 'use strict';
 const fs = require('fs');
@@ -22,5 +22,4 @@ for (const p of PUBLIC) copy(p);
 // comprobaciones: nada privado y ninguna clave de Dropbox de pruebas
 const lic = fs.readFileSync(path.join(OUT, 'js', 'dropbox.js'), 'utf8');
 if (!/DROPBOX_APP_KEY = '[^']+'/.test(lic)) console.warn('Aviso: DROPBOX_APP_KEY está vacía: la versión publicada no ofrecerá Dropbox.');
-if (/PRO_ENFORCED = false/.test(fs.readFileSync(path.join(OUT, 'js', 'license.js'), 'utf8'))) console.warn('Aviso: PRO_ENFORCED = false (beta: todo incluido).');
 console.log(`dist/: ${files} archivos, ${(bytes / 1048576).toFixed(1)} MB`);

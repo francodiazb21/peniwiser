@@ -101,65 +101,14 @@ IndexedDB sigue siendo la caché local: la app funciona sin conexión y sincroni
 - [ ] Carpeta de OneDrive y Dropbox en dos equipos a la vez.
 - [ ] Una semana de uso real sin perder nada.
 
-## 8. Monetización
-Modelo *freemium*: la versión gratuita debe ser útil de verdad (compite con Whiteboard, OneNote y
-Excalidraw, que son gratis). Se cobra lo que las gratuitas no tienen: transcribir y sincronizar.
+## 8. Gratis
+Peniwiser es gratis, con todas las funciones incluidas: sin versión Pro, sin claves y sin cobro.
+*(Diciembre 2026: se quitó la clave de Pro (`js/license.js`, `tools/keygen.js`) y la fila de Configuración.)*
 
-**Validar antes de cobrar**
-- [ ] Beta gratuita con lista de espera (formulario o correo) para medir interés real.
 - [ ] Medir uso sin datos personales: qué funciones se usan más y cuántos vuelven a la semana.
   Que el usuario pueda desactivarlo y avisarlo en la política de privacidad.
-- [ ] Revisar con esos datos qué va en Pro (la tabla de abajo es una propuesta inicial).
-- [x] Comprobar los precios actuales de la competencia (Concepts, Nebo, Goodnotes para Windows, la versión de pago de Excalidraw). *(Octubre 2026, según sus webs y directorios; confirmar antes de fijar el precio:*
-  *Concepts: gratis + Pro 4,99 USD/mes o 29,99 USD/año, o paquete Essentials 39,99 USD de pago único (Windows incluido; prueba de 7 días).*
-  *Goodnotes en Windows: solo suscripción, unos 6,99 USD/año (sin pago único en Windows; en Apple sí, 29,99 USD).*
-  *Excalidraw+: 6 USD/usuario/mes (14 días de prueba; la versión gratuita tiene un solo lienzo en la nube).*
-  *Nebo (MyScript): no encontré el precio actual de Windows; mirar su ficha en Microsoft Store.*
-  *Conclusión: un pago único de 9 USD queda claramente por debajo de todos; el argumento es "sin suscripción".)* [Concepts](https://concepts.app/pricing-explained) · [Goodnotes](https://feedback.goodnotes.com/forums/191274-customer-suggestions-for-goodnotes/suggestions/47242088-windows-one-time-payment) · [Excalidraw+](https://plus.excalidraw.com/pricing)
-
-**Gratis / Pro (propuesta)**
-| Gratis | Pro |
-|---|---|
-| Pizarra infinita, lápiz, pincel, borrador | Transcripción de voz con Whisper |
-| Hasta 3–5 capas por nota | Capas ilimitadas |
-| Notas de voz en audio | Carpeta sincronizada (OneDrive, Drive, Dropbox) y Dropbox por API |
-| Imágenes de referencia | Exportar a PDF, SVG y PNG en alta resolución |
-| Hasta 5–10 notas | Notas ilimitadas y búsqueda en transcripciones |
-| Exportar PNG normal | Rueda de zoom y atajos de tablet ilimitados |
-| Copia de seguridad `.json` (siempre gratis: los datos son del usuario) | |
-
-- [ ] Las limitaciones nunca deben impedir abrir, exportar o hacer copia de las notas ya creadas, aunque se deje de pagar.
-- [x] Mensajes de "función Pro" discretos, con prueba gratuita (p. ej. 14 días de Pro completo al instalar). *(Hecha la prueba de 14 días (`inTrial()`); los mensajes, cuando se decida qué va en Pro.)*
-
-**Precio**
-- [ ] Pago único, sin suscripción: **9 USD** (precio de lanzamiento **5 USD** para los primeros compradores o el primer mes).
-  Actualizaciones de la versión 1 incluidas.
-- [ ] Calcular el punto de amortización: (horas invertidas × valor de tu hora) ÷ lo que llega por venta.
-  Por venta llega aprox. 4,2 USD a 5 USD y 8 USD a 9 USD, descontadas comisiones (≈ 5 % + 0,50 USD en Lemon Squeezy;
-  Gumroad cobra más). Ejemplo: 100 h × 10 USD = 1.000 USD → unas 240 ventas a 5 USD o 125 a 9 USD.
-- [ ] Opcional: precios regionales más bajos para Latinoamérica (Lemon Squeezy y Paddle lo permiten).
-
-**Cobro**
-- [ ] Cuenta en Lemon Squeezy, Paddle o Gumroad: actúan como vendedor y gestionan el IVA y los impuestos de cada país.
-- [ ] Entrega de la clave: comprobar si la plataforma permite subir una lista de claves propias y entregarlas
-  una por compra. Si no, al principio enviarlas a mano por correo (con pocas ventas es viable).
-- [ ] Política de reembolsos, términos de uso, política de privacidad y correo de soporte (los exigen las plataformas).
+- [ ] Política de privacidad y correo de soporte.
 - [ ] Opcional: publicar en Microsoft Store con PWABuilder.
-
-**Clave numérica (sin servidor ni conexión)**
-- [x] Formato de 16 dígitos: `NNNN-NNNN-NNNN-NNNN` = número de serie aleatorio de 10 dígitos + 6 dígitos de control *(`js/license.js`.)*
-  calculados con HMAC-SHA256(secreto, serie) mod 1.000.000. Un dígito de control simple tipo Luhn es demasiado fácil de adivinar.
-- [x] `tools/keygen.js` (solo en tu equipo, nunca publicado): genera lotes de claves y guarda en `tools/claves.csv` *(Generar, `--entregar`, `--anular` (imprime la lista para la app) y `--comprobar`.)*
-  cuáles se han entregado y a quién. Añadir `tools/claves.csv` al `.gitignore`.
-- [x] Al publicar, no subir la carpeta `tools/` al alojamiento (en local `serve.js` ya la bloquea).
-- [x] En la app: Configuración → "Activar Pro" → escribir la clave. Se comprueba al instante, sin internet, y se guarda en local *(Configuración → Datos y copias → Peniwiser Pro. Va dentro de la copia `.peniwiser` y se activa sola al restaurarla.)*
-  (y dentro de la copia de seguridad, para no perderla al cambiar de equipo).
-- [x] Lista de claves anuladas dentro de la app (reembolsos o claves filtradas), actualizada en cada versión. *(`REVOKED_SERIALS` en `js/license.js`.)*
-- [x] Un solo punto en el código (`isPro()`) para decidir qué está bloqueado; fácil de cambiar sin tocar cada función. *(`isPro()` en `js/license.js`. Con `PRO_ENFORCED = false` (beta) todo está incluido; aún no se bloquea nada, a la espera de decidir qué va en Pro.)*
-- [x] Asumir el límite: el secreto va dentro de la app, así que alguien con conocimientos podría sacarlo y crear claves. *(Documentado en `js/license.js`, con `LEGACY_SERIALS` para un cambio de secreto.)*
-  A 5–9 USD no compensa protegerla más; si algún día ocurre, se cambia el secreto en una versión nueva
-  y se mantienen válidas las claves ya vendidas (lista de series legítimas).
-- [x] Probar: clave válida, con un dígito mal, con espacios o guiones, anulada, y restaurar una copia con clave en otro equipo. *(`tests/licencia.test.js`.)*
 
 **Difusión**
 - [ ] Vídeos cortos: "hablo y aparece la nota junto al dibujo", la rueda de zoom y los botones de la tablet.

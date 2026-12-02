@@ -61,7 +61,6 @@ fs.writeFileSync(path.join(OUT, 'LEEME.txt'), '\ufeff' + leeme);
 // comprobaciones, como tools/dist.js
 const read = (rel) => fs.readFileSync(path.join(OUT, 'app', rel), 'utf8');
 if (!/DROPBOX_APP_KEY = '[^']+'/.test(read('js/dropbox.js'))) console.warn('Aviso: DROPBOX_APP_KEY está vacía: esta versión no ofrecerá Dropbox.');
-if (/PRO_ENFORCED = false/.test(read('js/license.js'))) console.warn('Aviso: PRO_ENFORCED = false (beta: todo incluido).');
 for (const p of ['tools', 'tests', 'PENDIENTES.md']) if (fs.existsSync(path.join(OUT, 'app', p))) { console.error('No debería ir en el paquete: ' + p); process.exit(1); }
 
 // 5. ZIP con la carpeta Peniwiser dentro

@@ -276,7 +276,6 @@ carpeta sincronizada. (La conexión directa con la API de Dropbox está preparad
 - `serve.js` — servidor estático local. Envía COOP/COEP para que la transcripción use varios
   núcleos; si al abrir Peniwiser hay una versión anterior del servidor en marcha, la sustituye.
 - `icons/` — iconos (`tools/make-ico.js` regenera `icon.ico`)
-- `js/license.js` — clave de Peniwiser Pro; `tools/keygen.js` las genera (solo en tu equipo)
 - `js/dropbox.js` — conexión con Dropbox (OAuth PKCE) con la misma forma que una carpeta
 - `tests/` — pruebas automáticas con Edge headless (ver abajo)
 - `sw.js` — service worker: abre sin conexión y permite instalarla como app
