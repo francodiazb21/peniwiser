@@ -91,6 +91,12 @@ window.PENIWISER_I18N = {
       // copias
       'Preparando la copia…': 'Preparing the backup…', 'No se pudo guardar la copia': 'Could not save the backup',
       'El archivo no es una copia válida de Peniwiser': 'The file is not a valid Peniwiser backup',
+      'Copia automática en este equipo': 'Automatic copy on this computer', 'Abrir carpeta': 'Open folder', 'Ya no la uso': "I don't use it anymore",
+      'Cada nota se guarda también en el disco, fuera del navegador:': 'Every note is also saved on the disk, outside the browser:',
+      'Si el navegador pierde las notas, Peniwiser las recupera solo al abrirse. Guarda cómo quedó cada nota los últimos 14 días que la editaste, y las borradas durante 60 días.': 'If the browser loses your notes, Peniwiser recovers them by itself when it opens. It keeps how each note looked on the last 14 days you edited it, and deleted notes for 60 days.',
+      'No disponible: abre Peniwiser con su programa (Peniwiser.exe) para tenerla.': 'Not available: open Peniwiser with its program (Peniwiser.exe) to have it.',
+      'Peniwiser guardaba tus notas también en la carpeta': 'Peniwiser was also saving your notes in the folder', 'Vuelve a elegirla para seguir sincronizando.': 'Choose it again to keep syncing.',
+      'Se recuperó una nota de la copia automática de este equipo': 'One note was recovered from the automatic copy on this computer',
       'Ese archivo es la lista de una carpeta sincronizada: elige la carpeta entera en Configuración → Datos y copias → Elegir carpeta': 'That file is the list of a synced folder: choose the whole folder in Settings → Data and backups → Choose folder',
       'Aún no has guardado ninguna copia de seguridad.': "You haven't saved a backup yet.", 'Guardar copia': 'Save backup', 'Más tarde': 'Later',
 
@@ -195,6 +201,7 @@ window.PENIWISER_I18N = {
     patterns: [
       [/^(Lápiz|Pincel|Borrador): (.+) px$/, (m, tr) => `${tr(m[1])}: ${m[2]} px`],
       [/^(\d+) trazos$/, '$1 strokes'],
+      [/^Se recuperaron (\d+) notas de la copia automática de este equipo$/, '$1 notes were recovered from the automatic copy on this computer'],
       [/^(Línea recta|Rectángulo|Círculo|Elipse) · mueve el lápiz para ajustarla$/, (m, tr) => `${tr(m[1])} · move the pen to adjust it`],
       [/^Copia guardada \((\d+) notas?\)$/, 'Backup saved ($1 notes)'],
       [/^(\d+) notas restauradas \((\d+) elementos dañados\)$/, '$1 notes restored ($2 damaged items)'],

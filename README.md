@@ -224,6 +224,15 @@ las borre aunque falte espacio. Usa **☰ → Guardar copia de seguridad** de ve
 (también lee las copias `.json` antiguas). En **Configuración → Datos y copias** se ve el espacio usado
 y se elige cada cuánto recordar la copia (por defecto, cada semana si hubo cambios).
 
+**Copia automática en este equipo:** el navegador puede borrar sus datos sin avisar (al borrar los datos de
+navegación, en una limpieza o si falta espacio). Por eso Peniwiser escribe además cada nota en el disco, fuera
+del navegador, en `%LOCALAPPDATA%\Peniwiser
+otas` (mismo formato que la carpeta de notas). Al abrirse, recupera
+sola cualquier nota que el navegador haya perdido, y si el navegador olvidó la carpeta sincronizada, pide
+elegirla otra vez. Guarda cómo quedó cada nota los últimos 14 días que se editó (`_historial`), la versión anterior
+si una nota con contenido se queda vacía, y las notas borradas durante 60 días (`_papelera`). Desinstalar o
+actualizar Peniwiser no la toca. Se abre desde **Configuración → Datos y copias → Abrir carpeta**.
+
 **Carpeta de notas (OneDrive, Google Drive, Dropbox):** en **Configuración → Datos y copias → Elegir
 carpeta** se elige una carpeta, p. ej. `Escritorio\Peniwiser`. Peniwiser guarda allí cada nota
 (`<id>/nota.json` y `<id>/media/`) unos segundos después de cada cambio, y al abrir o volver a la
@@ -239,7 +248,8 @@ carpeta sincronizada. (La conexión directa con la API de Dropbox está preparad
 - `index.html`, `css/style.css` — la página y su estilo
 - `js/app.js` — arranque; el resto son módulos ES (sin compilador, el navegador los carga solos):
   - base: `util.js` (utilidades, iconos), `prefs.js` (preferencias, idioma, avisos), `dom.js` (elementos de la página)
-  - datos: `store.js` (IndexedDB), `note.js` (modelo de nota y guardado), `backup.js` (copias), `sync.js` (carpeta sincronizada)
+  - datos: `store.js` (IndexedDB), `note.js` (modelo de nota y guardado), `backup.js` (copias), `sync.js` (carpeta sincronizada),
+    `autocopia.js` (copia automática en el disco, a través de `serve.js`)
   - dibujo: `strokes.js` (geometría de los trazos), `render.js` (pintado, vista, zoom), `input.js` (lápiz, ratón, táctil, formas),
     `history.js` (deshacer), `lasso.js`, `hand.js` (mano: mover trazos), `mirror.js` (dibujo en espejo), `toolbar.js`
   - contenido: `texts.js` (notas de texto y flechas), `images.js`, `voice.js` (dictado, micrófono, notas de voz), `layers.js`

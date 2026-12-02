@@ -14,6 +14,7 @@ import { layersOpen, setLayersOpen } from './layers.js';
 import { menuOpen, relTime, toggleMenu } from './notes.js';
 import { backupEl, checkBackupReminder, exportBackup, fmtBytes, protectStorage } from './backup.js';
 import { folderEl, renderFolderRow } from './sync.js';
+import { autocopia, openAutocopiaDir } from './autocopia.js';
 import { ACTIONS, ACTION_BY_ID, MOD_CODES, applyTheme, comboLabel, comboOf, keyIndex, rebuildKeyIndex, refreshKeyHints, releaseHolds } from './keys.js';
 import { dialogEl, refreshSttCached } from './dialogs.js';
 import { buildIntegTab } from './integrations.js';
@@ -367,6 +368,12 @@ export async function buildDataTab(body) {
       <div class="st-txt"><div class="st-label">Carpeta de notas</div><div class="st-sub"></div></div>
       <div class="st-btns"></div>
     </div>
+    <div class="st-row" data-f="autocopia">
+      <div class="st-txt"><div class="st-label">Copia automática en este equipo</div><div class="st-sub">${autocopia.ok
+        ? `${esc(tr('Cada nota se guarda también en el disco, fuera del navegador:'))} <b>${esc(autocopia.dir)}</b>. ${esc(tr('Si el navegador pierde las notas, Peniwiser las recupera solo al abrirse. Guarda cómo quedó cada nota los últimos 14 días que la editaste, y las borradas durante 60 días.'))}`
+        : esc(tr('No disponible: abre Peniwiser con su programa (Peniwiser.exe) para tenerla.'))}</div></div>
+      ${autocopia.ok ? '<button class="btn st-btn" data-a="autocopia">Abrir carpeta</button>' : ''}
+    </div>
     <div class="st-row">
       <div class="st-txt"><div class="st-label">Espacio usado</div><div class="st-sub" data-f="usage">Calculando…</div></div>
     </div>
@@ -388,6 +395,7 @@ export async function buildDataTab(body) {
   renderFolderRow();
   renderLicenseRow();
   body.querySelector('[data-a="backup"]').addEventListener('click', exportBackup);
+  body.querySelector('[data-a="autocopia"]')?.addEventListener('click', openAutocopiaDir);
   body.querySelector('[data-a="restore"]').addEventListener('click', () => $('#importInput').click());
   const seg = body.querySelector('[data-pref="backupDays"]');
   const sync = () => { for (const b of seg.querySelectorAll('button')) b.classList.toggle('on', prefs.backupDays === Number(b.dataset.v)); };

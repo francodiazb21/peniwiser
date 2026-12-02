@@ -6,6 +6,7 @@ import { isAudio } from './texts.js';
 import { leaveNote, openNote, relTime, renderNotesList, setNote } from './notes.js';
 import { MEDIA_EXT, extOf, hideBackupReminder } from './backup.js';
 import { settingsEl, settingsOpen, settingsTab } from './settings.js';
+import { autocopia, rememberFolder } from './autocopia.js';
 import { dropboxAccount, dropboxConnect, dropboxDisconnect, dropboxHandleRedirect, dropboxKey, dropboxLoad, dropboxRoot } from './dropbox.js';
 
 /* ============================ carpeta sincronizada ============================ */
@@ -83,12 +84,22 @@ export async function folderInit() {
     folderState = (await Store.kvGet('folderState')) || {};
   } catch { folder = null; }
   if (folder && folder.dropbox && !folder.entries) folder = (await dropboxLoad().catch(() => false)) ? dropboxRoot() : null;
-  if (!folder || (!folder.dropbox && !window.showDirectoryPicker)) { folder = null; return; }
+  if (!folder || (!folder.dropbox && !window.showDirectoryPicker)) { folder = null; lostFolderHint(); return; }
+  rememberFolder(folder.dropbox ? null : folder.name);
   // Edge y Chrome recuerdan el permiso si se eligió "Permitir en todas las visitas"
   try {
     if ((await folder.queryPermission({ mode: 'readwrite' })) === 'granted') { folderOk = true; await folderScan(true); }
     else setFolderStatus('perm');
   } catch (e) { folderFail(e); }
+}
+/** El navegador olvidó la carpeta (se borraron sus datos), pero la copia automática la recuerda: pedirla otra vez. */
+function lostFolderHint() {
+  const name = autocopia.ajustes && autocopia.ajustes.carpeta;
+  if (!name || !window.showDirectoryPicker) return;
+  folderEl.innerHTML = `<span>${esc(tr('Peniwiser guardaba tus notas también en la carpeta'))} «${esc(name)}». ${esc(tr('Vuelve a elegirla para seguir sincronizando.'))}</span><button class="btn primary" data-a="go">${esc(tr('Elegir carpeta'))}</button><button class="btn" data-a="no">${esc(tr('Ya no la uso'))}</button>`;
+  folderEl.querySelector('[data-a="go"]').addEventListener('click', chooseFolder);
+  folderEl.querySelector('[data-a="no"]').addEventListener('click', () => { rememberFolder(null); folderEl.hidden = true; folderEl.innerHTML = ''; });
+  folderEl.hidden = false;
 }
 export async function reconnectFolder() {
   if (!folder) return;
@@ -119,6 +130,7 @@ export async function useFolder(h) {
   for (const t of folderTimers.values()) clearTimeout(t);
   folderTimers.clear(); folderMedia.clear(); folderWritten.clear();
   folder = h; folderOk = true; folderState = {};
+  rememberFolder(h.dropbox ? null : h.name);
   // Dropbox no se puede guardar como handle: basta con una marca (los tokens van aparte)
   await Store.kvSet('folder', h.dropbox ? { dropbox: true } : h).catch(() => {});
   await Store.kvSet('folderState', folderState).catch(() => {});
@@ -132,6 +144,7 @@ export async function forgetFolder() {
   for (const t of folderTimers.values()) clearTimeout(t);
   folderTimers.clear();
   folder = null; folderOk = false; folderState = {};
+  rememberFolder(null);
   await Store.kvSet('folder', null).catch(() => {});
   await Store.kvSet('folderState', {}).catch(() => {});
   setFolderStatus('off');

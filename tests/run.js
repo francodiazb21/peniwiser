@@ -66,7 +66,7 @@ async function openEdge(name, extraArgs = [], keep = null) {
 /** Utilidades que recibe cada prueba. */
 function helpers(b, name, results) {
   const t = {
-    send: b.send, wait, OUT, ROOT, PORT, WINDOW,
+    send: b.send, wait, OUT, ROOT, PORT, WINDOW, DATOS: path.join(OUT, 'datos'),
     /** Evalúa código asíncrono en la página y devuelve su valor. */
     async ev(expr) {
       const r = await b.send('Runtime.evaluate', { expression: `(async () => { ${expr} })()`, awaitPromise: true, returnByValue: true });
@@ -130,12 +130,15 @@ function helpers(b, name, results) {
   const files = fs.readdirSync(__dirname).filter((f) => f.endsWith('.test.js')).sort();
   const tests = files.map((f) => ({ file: f, name: f.replace('.test.js', ''), ...require(path.join(__dirname, f)) }))
     .filter((x) => (only.length ? only.includes(x.name) : ALL || !x.slow));
-  const srv = spawn(process.execPath, [path.join(ROOT, 'serve.js'), String(PORT)], { stdio: 'ignore' });
+  // la copia automática de las pruebas va aparte (nunca a la de verdad, %LOCALAPPDATA%\Peniwiser\notas) y se vacía en cada prueba
+  const DATOS = path.join(OUT, 'datos');
+  const srv = spawn(process.execPath, [path.join(ROOT, 'serve.js'), String(PORT)], { stdio: 'ignore', env: { ...process.env, PENIWISER_DATOS: DATOS } });
   await wait(600);
   const results = [];
   const t0 = Date.now();
   for (const test of tests) {
     console.log(`\n${test.name} — ${test.title}`);
+    fs.rmSync(DATOS, { recursive: true, force: true });
     const b = await openEdge(test.name, test.edgeArgs || [], test.keepProfile);
     try {
       await test.run(helpers(b, test.name, results));

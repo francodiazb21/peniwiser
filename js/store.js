@@ -21,6 +21,7 @@ export const Store = {
   mem: { meta: new Map(), data: new Map(), audio: new Map(), kv: new Map() },
   changed: () => {}, // avisos para la carpeta sincronizada (put/del sin `quiet`)
   deleted: () => {},
+  listeners: new Set(), // fn('put' | 'del', id) tras CADA put/del, también los `quiet` (copia automática)
   async open() {
     try {
       this.db = await new Promise((res, rej) => {
@@ -113,6 +114,7 @@ export const Store = {
         tx.onerror = tx.onabort = () => { this.sigs.delete(id); rej(tx.error); };
       });
     }
+    for (const f of this.listeners) f('put', meta.id);
     if (!quiet) this.changed(meta.id);
   },
   async del(id, quiet) {
@@ -129,6 +131,7 @@ export const Store = {
         tx.onerror = tx.onabort = () => rej(tx.error);
       });
     }
+    for (const f of this.listeners) f('del', id);
     if (!quiet) this.deleted(id);
   },
   async kvGet(k) {

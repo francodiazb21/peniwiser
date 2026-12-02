@@ -9,7 +9,7 @@
 
 import { dpr } from './util.js';
 import { loadLicense } from './license.js';
-import { UI_LANG, prefs, savePrefs, tr } from './prefs.js';
+import { UI_LANG, prefs, savePrefs, toast, tr } from './prefs.js';
 import { Store } from './store.js';
 import { buildStroke } from './strokes.js';
 import { createNote, metaCache, note, saveNow, setMetaCache, view } from './note.js';
@@ -30,6 +30,7 @@ import { applyTheme, rebuildKeyIndex } from './keys.js';
 import { refreshSttCached, showWelcome } from './dialogs.js';
 import { openSettings } from './settings.js';
 import { handleRequest, initIntegrations } from './integrations.js';
+import { autocopiaInit } from './autocopia.js';
 
 /* ============================ arranque ============================ */
 export function onResize() {
@@ -50,10 +51,13 @@ export async function init() {
   buildMenu();
   buildZoomBox();
   await Store.open();
+  // antes de abrir nada: recuperar del disco lo que el navegador haya perdido (autocopia.js)
+  const restored = await autocopiaInit().catch((e) => { console.warn('copia automática', e); return 0; });
   try { setMetaCache(await Store.allMeta()); } catch { setMetaCache([]); }
   const byRecent = metaCache.slice().sort((a, b) => b.updated - a.updated);
   const target = metaCache.find((m) => m.id === prefs.lastNoteId) || byRecent[0];
   if (!(target && await openNote(target.id))) setNote(createNote());
+  if (restored) toast(restored === 1 ? 'Se recuperó una nota de la copia automática de este equipo' : `Se recuperaron ${restored} notas de la copia automática de este equipo`);
   initIntegrations(); // peticiones de otras apps (Cerebro…): #abrir?… y /__peniwiser/eventos
   // la pantalla de alta densidad puede cambiar al mover la ventana entre monitores
   let lastDpr = dpr();
