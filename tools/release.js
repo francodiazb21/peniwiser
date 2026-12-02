@@ -1,5 +1,5 @@
 // Arma la versión de escritorio para Windows (ZIP para GitHub Releases):
-//   node tools/release.js 0.1.0
+//   node tools/release.js 0.1.1
 //
 //   release/Peniwiser/
 //     Peniwiser.exe      lanzador (tools/lanzador/Peniwiser.cs): arranca el servidor y abre Edge en modo app
@@ -16,7 +16,7 @@ const fs = require('fs');
 const path = require('path');
 
 const ROOT = path.join(__dirname, '..');
-const version = process.argv[2] || '0.1.0';
+const version = process.argv[2] || '0.1.1';
 if (!/^\d+\.\d+\.\d+(-[\w.]+)?$/.test(version)) { console.error('Versión no válida: ' + version); process.exit(1); }
 const REL = path.join(ROOT, 'release');
 const OUT = path.join(REL, 'Peniwiser');

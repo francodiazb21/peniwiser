@@ -26,13 +26,15 @@
 
 **Peniwiser** está pensado para tabletas con lápiz como la Huion Kamvas 13: una pizarra sin bordes con capas, formas,
 lazo, dibujo en espejo, imágenes de referencia, notas de texto y de voz con flechas hacia el dibujo, y exportación a
-PNG, SVG y PDF. Las notas se guardan en tu equipo y, si quieres, en una carpeta sincronizada (OneDrive o similar).
+PNG, SVG y PDF. Las notas se guardan en tu equipo (con una copia automática fuera del navegador) y, si quieres, en una
+carpeta sincronizada (OneDrive o similar).
 
 > Se descarga desde [Releases](https://github.com/francodiazb21/peniwiser/releases/latest) con un instalador para
 > Windows que ya incluye todo lo necesario ([Descargar](#descargar-windows)).
 
 ## Índice
 - [Descargar (Windows)](#descargar-windows)
+- [Novedades](#novedades)
 - [Abrir desde el código](#abrir-desde-el-código)
 - [Presión del lápiz](#presión-del-lápiz)
 - [Uso](#uso)
@@ -64,6 +66,20 @@ Si Peniwiser te sirve, puedes apoyarme en **[Ko-fi](https://ko-fi.com/eumaker)**
 | Capas, notas de texto y de voz | Notas en tu carpeta de OneDrive (o similar) |
 |---|---|
 | ![Panel de capas abierto](docs/capturas/capas.png) | ![Configuración, Datos y copias](docs/capturas/configuracion-datos.png) |
+
+## Novedades
+**0.1.1**
+- **Copia automática de las notas en el disco**, fuera del navegador (`%LOCALAPPDATA%\Peniwiser\notas`). Si Edge
+  borra sus datos (al borrar los datos de navegación, en una limpieza o por falta de espacio), Peniwiser recupera
+  las notas solo al abrirse. Guarda además cómo quedó cada nota los últimos 14 días que se editó y las notas borradas
+  durante 60 días. Más en [Datos](#datos).
+- Si el navegador olvida la carpeta sincronizada, Peniwiser lo recuerda y pide elegirla otra vez.
+- Una nota vacía en este equipo (p. ej. abierta desde Cerebro con el navegador recién vaciado) ya no sustituye
+  a la de la carpeta sincronizada.
+- **Restaurar copia** también acepta una `nota.json` suelta de la carpeta sincronizada.
+- La ventana se abre en el monitor donde estaba la última vez.
+
+**0.1.0** — primera versión de escritorio con instalador.
 
 ## Abrir desde el código
 Doble clic en **Peniwiser.lnk** (o `Peniwiser.vbs`). Arranca un servidor local oculto
@@ -265,8 +281,8 @@ carpeta sincronizada. (La conexión directa con la API de Dropbox está preparad
 - `tests/` — pruebas automáticas con Edge headless (ver abajo)
 - `sw.js` — service worker: abre sin conexión y permite instalarla como app
 - `_headers`, `tools/dist.js` — para publicar en web: `node tools/dist.js` deja en `dist/` solo lo que se sube
-- `tools/release.js`, `tools/lanzador/` — versión de escritorio: `node tools/release.js 0.1.0` arma
-  `release/Peniwiser-Setup-0.1.0.exe` (instalador) y `release/Peniwiser-0.1.0-windows-x64.zip` (portable): Peniwiser.exe,
+- `tools/release.js`, `tools/lanzador/` — versión de escritorio: `node tools/release.js 0.1.1` arma
+  `release/Peniwiser-Setup-0.1.1.exe` (instalador) y `release/Peniwiser-0.1.1-windows-x64.zip` (portable): Peniwiser.exe,
   la app del último commit y Node incluido
 - `docs/capturas/` — imágenes del README; `node tests/run.js capturas` las rehace
 
