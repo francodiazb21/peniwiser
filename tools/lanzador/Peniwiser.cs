@@ -1,7 +1,7 @@
 // Lanzador de la versión publicada (Peniwiser.exe). Hace lo mismo que Peniwiser.vbs, pero sin necesitar Node instalado:
 //   1. arranca runtime\node.exe app\serve.js oculto (serve.js sale solo si ya corre esa misma versión y sustituye a otra),
 //   2. espera a que responda http://127.0.0.1:5317/__peniwiser,
-//   3. abre Edge en modo app en esa dirección.
+//   3. abre Edge en modo app en esa dirección, en el monitor de la última vez (Ventana.cs).
 // El origen 127.0.0.1:5317 no debe cambiar: las notas viven en el IndexedDB de ese origen.
 // Lo compila tools/release.js con el csc de .NET Framework 4 que trae Windows (solo sintaxis C# 5).
 using System;
@@ -20,22 +20,37 @@ static class Lanzador
     [STAThread]
     static int Main(string[] args)
     {
-        bool ventana = true;
+        bool ventana = true, servidor = true;
         for (int i = 0; i < args.Length; i++)
         {
             int n;
             if (args[i] == "--puerto" && i + 1 < args.Length && int.TryParse(args[i + 1], out n) && n > 1024 && n < 65536) { PUERTO = n.ToString(); URL = "http://127.0.0.1:" + PUERTO; i++; }
             else if (args[i] == "--sin-ventana") ventana = false;
+            else if (args[i] == "--solo-ventana") servidor = false; // Peniwiser.vbs: el servidor ya lo arranca él
             else if (args[i] == "--desinstalar") return Desinstalar(Array.IndexOf(args, "--silencioso") >= 0);
         }
         string dir = AppDomain.CurrentDomain.BaseDirectory;
+        if (servidor && !ArrancarServidor(dir)) return 1;
+        // hasta 10 s: la primera vez el antivirus puede revisar node.exe
+        bool ok = false;
+        for (int i = 0; i < 50 && !ok; i++) { ok = Responde(); if (!ok) Thread.Sleep(200); }
+        if (!ok)
+        {
+            Error("El servidor local de Peniwiser no responde en " + URL + ".\n\nPuede que otro programa esté usando el puerto " + PUERTO + ".");
+            return 1;
+        }
+        return AbrirVentana(ventana);
+    }
+
+    static bool ArrancarServidor(string dir)
+    {
         string node = Path.Combine(dir, @"runtime\node.exe");
         string app = Path.Combine(dir, "app");
         string serve = Path.Combine(app, "serve.js");
         if (!File.Exists(node) || !File.Exists(serve))
         {
             Error("Faltan archivos de Peniwiser (runtime\\node.exe o app\\serve.js).\n\nDescomprime el ZIP completo y abre Peniwiser.exe desde esa carpeta.");
-            return 1;
+            return false;
         }
         try
         {
@@ -45,22 +60,21 @@ static class Lanzador
             psi.CreateNoWindow = true;
             psi.WindowStyle = ProcessWindowStyle.Hidden;
             Process.Start(psi);
+            return true;
         }
         catch (Exception e)
         {
             Error("No se pudo arrancar el servidor local de Peniwiser.\n\n" + e.Message);
-            return 1;
+            return false;
         }
-        // hasta 10 s: la primera vez el antivirus puede revisar node.exe
-        bool ok = false;
-        for (int i = 0; i < 50 && !ok; i++) { ok = Responde(); if (!ok) Thread.Sleep(200); }
-        if (!ok)
-        {
-            Error("El servidor local de Peniwiser no responde en " + URL + ".\n\nPuede que otro programa esté usando el puerto " + PUERTO + ".");
-            return 1;
-        }
+    }
+
+    static int AbrirVentana(bool ventana)
+    {
         if (!ventana) return 0;
         string edge = BuscarEdge();
+        Ventana.ActivarDpi(); // coordenadas reales de píxel en todos los monitores
+        var antes = edge != null ? Ventana.DeEdge() : null;
         try
         {
             if (edge != null) Process.Start(new ProcessStartInfo(edge, "--app=" + URL) { UseShellExecute = false });
@@ -71,6 +85,9 @@ static class Lanzador
             Error("No se pudo abrir la ventana de Peniwiser.\n\n" + e.Message);
             return 1;
         }
+        // la ventana se abre en el monitor de la última vez (o en el principal si ya no está) y, mientras siga abierta,
+        // este proceso (oculto) va apuntando dónde está
+        if (antes != null) try { Ventana.ColocarYSeguir(antes, "127.0.0.1:" + PUERTO); } catch { }
         return 0;
     }
 

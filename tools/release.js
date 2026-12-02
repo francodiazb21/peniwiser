@@ -50,7 +50,8 @@ if (fs.existsSync(path.join(nodeDir, 'LICENSE'))) fs.copyFileSync(path.join(node
 // 3. el lanzador, con el icono de Peniwiser y sin consola
 run(CSC, ['/nologo', '/target:winexe', '/optimize', '/codepage:65001', '/platform:anycpu',
   `/win32icon:${path.join(ROOT, 'icons', 'icon.ico')}`, `/out:${path.join(OUT, 'Peniwiser.exe')}`,
-  '/r:System.dll', '/r:System.Windows.Forms.dll', path.join(__dirname, 'lanzador', 'Peniwiser.cs')], { stdio: 'inherit' });
+  '/r:System.dll', '/r:System.Drawing.dll', '/r:System.Windows.Forms.dll',
+  path.join(__dirname, 'lanzador', 'Peniwiser.cs'), path.join(__dirname, 'lanzador', 'Ventana.cs')], { stdio: 'inherit' });
 
 // 4. LEEME.txt (CRLF para el Bloc de notas)
 const leeme = fs.readFileSync(path.join(__dirname, 'lanzador', 'LEEME.txt'), 'utf8')
